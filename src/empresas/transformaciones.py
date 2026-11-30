@@ -1577,13 +1577,15 @@ def normalizar_region_oferta(serie):
 
 
 def filtrar_seleccion_por_caracteristicas(
-    seleccion, modalidades=None, regiones=None
+    seleccion, modalidades=None, regiones=None, niveles=None, categorias=None
 ):
     """Filtrar las tablas por características de sus ofertas."""
     modalidades = list(modalidades or [])
     regiones = list(regiones or [])
+    niveles = list(niveles or [])
+    categorias = list(categorias or [])
 
-    if not modalidades and not regiones:
+    if not modalidades and not regiones and not niveles and not categorias:
         return seleccion.copy()
 
     resultado = seleccion.copy()
@@ -1600,6 +1602,18 @@ def filtrar_seleccion_por_caracteristicas(
         mascara &= normalizar_region_oferta(
             contexto["geographicDepartment"]
         ).isin(regiones)
+
+    if niveles:
+        nivel = contexto["nivel_laboral_nombre"].astype("string").fillna("Sin nivel reconocido")
+        mascara &= nivel.isin(niveles)
+
+    if categorias:
+        # Una oferta puede tener varias categorías: basta una coincidencia.
+        ids_elegidos = set(categorias)
+        mascara &= contexto["categoryIds"].map(
+            lambda valores: isinstance(valores, list)
+            and any(str(valor).strip() in ids_elegidos for valor in valores)
+        )
 
     contexto = contexto.loc[mascara].copy()
 

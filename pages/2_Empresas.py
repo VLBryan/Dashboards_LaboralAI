@@ -1,3 +1,4 @@
+from src.empresas import visualizaciones_extra as extra
 """Vista unificada de Empresas: presentación compacta."""
 from html import escape
 import pandas as pd
@@ -64,18 +65,57 @@ except Exception:
     st.stop()
 
 seleccion = preparar_datos_periodo(tablas)
-disponibles = (seleccion["ofertas"].loc[
-    seleccion["ofertas"]["vinculo_empresa"].eq("both"),
-    ["empresa_id", "empresa_nombre"]
-].drop_duplicates("empresa_id").sort_values("empresa_nombre"))
+disponibles = tablas["empresas"][["_id", "empresa_nombre"]].rename(
+    columns={"_id": "empresa_id"}
+).dropna(subset=["empresa_id"]).drop_duplicates("empresa_id").sort_values("empresa_nombre")
 nombres = disponibles.set_index("empresa_id")["empresa_nombre"].to_dict()
 empresa = st.sidebar.selectbox(
     "Empresa registrada", [None] + disponibles["empresa_id"].tolist(),
     format_func=lambda x: "Todas las empresas y empleadores" if x is None else nombres[x],
     key="empresas_filtro_empresa",
 )
-st.sidebar.caption("El selector muestra empresas registradas con publicaciones en el período. La vista general incluye empleadores externos.")
+st.sidebar.caption("Selecciona una empresa registrada o explora todos los empleadores, incluidos los externos.")
 seleccion = filtrar_seleccion_por_empresa(seleccion, empresa)
+
+from src.empresas.transformaciones import (
+    normalizar_modalidad_oferta, normalizar_region_oferta,
+    filtrar_seleccion_por_caracteristicas,
+)
+contexto_filtros = seleccion["ofertas_contexto"]
+modalidades_opciones = sorted(normalizar_modalidad_oferta(contexto_filtros["modality"]).unique().tolist())
+regiones_opciones = sorted(normalizar_region_oferta(contexto_filtros["geographicDepartment"]).unique().tolist())
+niveles_opciones = sorted(contexto_filtros["nivel_laboral_nombre"].astype("string").fillna("Sin nivel reconocido").unique().tolist())
+ids_categoria = {str(valor).strip() for valores in contexto_filtros["categoryIds"] if isinstance(valores, list) for valor in valores}
+catalogo_categoria = tablas["categorias"].loc[tablas["categorias"]["_id"].isin(ids_categoria)]
+nombres_categoria = catalogo_categoria.set_index("_id")["name"].fillna("Sin nombre").to_dict()
+categorias_opciones = sorted(nombres_categoria, key=lambda clave: str(nombres_categoria[clave]))
+
+for clave, opciones in [
+    ("empresas_filtro_modalidades", modalidades_opciones),
+    ("empresas_filtro_regiones", regiones_opciones),
+    ("empresas_filtro_niveles", niveles_opciones),
+    ("empresas_filtro_categorias", categorias_opciones),
+]:
+    if clave in st.session_state:
+        st.session_state[clave] = [valor for valor in st.session_state[clave] if valor in opciones]
+
+modalidades_elegidas = st.sidebar.multiselect("Modalidad de la oferta", modalidades_opciones, key="empresas_filtro_modalidades", placeholder="Todas")
+regiones_elegidas = st.sidebar.multiselect("Región de la oferta", regiones_opciones, key="empresas_filtro_regiones", placeholder="Todas")
+niveles_elegidos = st.sidebar.multiselect("Nivel laboral", niveles_opciones, key="empresas_filtro_niveles", placeholder="Todos")
+categorias_elegidas = st.sidebar.multiselect("Categoría profesional", categorias_opciones, format_func=lambda x: nombres_categoria[x], key="empresas_filtro_categorias", placeholder="Todas")
+
+def limpiar_filtros_empresas():
+    st.session_state["empresas_filtro_empresa"] = None
+    for clave in ["empresas_filtro_modalidades", "empresas_filtro_regiones", "empresas_filtro_niveles", "empresas_filtro_categorias"]:
+        st.session_state[clave] = []
+
+st.sidebar.button("Limpiar filtros", on_click=limpiar_filtros_empresas, key="empresas_limpiar_filtros")
+st.sidebar.caption("Sin opciones seleccionadas se incluyen todos los valores. Las categorías seleccionadas se combinan entre sí con O; los distintos filtros se combinan con Y.")
+seleccion = filtrar_seleccion_por_caracteristicas(
+    seleccion, modalidades_elegidas, regiones_elegidas,
+    niveles_elegidos, categorias_elegidas,
+)
+
 inicio, fin = seleccion["inicio"], seleccion["fin_exclusivo"]
 ultimo = fin - pd.Timedelta(days=1)
 ofertas, postulaciones = seleccion["ofertas"], seleccion["postulaciones"]
@@ -106,87 +146,129 @@ st.markdown("""
 
 with st.container(key="empresas_dashboard"):
     nombre = "Panorama de empresas" if empresa is None else nombres[empresa]
-    st.markdown(
-        '<div class="empresa-hero"><div class="empresa-eyebrow">LABORAL.AI · INTELIGENCIA EMPRESARIAL</div>'
-        f'<h1>{escape(nombre)}</h1><p>{inicio:%d/%m/%Y} — {ultimo:%d/%m/%Y} · Seis meses completos</p></div>',
-        unsafe_allow_html=True,
-    )
-    a,b,c,d = st.columns(4)
-    with a: tarjeta("Ofertas publicadas", numero(len(ofertas)), "Creadas en el período", "#087CFA")
-    with b: tarjeta("Postulaciones", numero(len(postulaciones)), "Registradas en el período", "#008F97")
-    with c: tarjeta("Ofertas con postulaciones", numero(cobertura["ofertas_con_postulaciones"]), "Oferta y postulación del período", "#7856D8")
-    with d: tarjeta("Ofertas abiertas", numero(ofertas["status"].eq("OPEN").sum()), "Estado de la lectura disponible", "#C47B0A")
+    st.markdown('<div class="empresa-hero"><div class="empresa-eyebrow">LABORAL.AI · EMPRESAS Y TALENTO</div>'
+        f'<h1>{escape(nombre)}</h1><p>Actividad laboral · {inicio:%d/%m/%Y} — {ultimo:%d/%m/%Y}</p></div>',unsafe_allow_html=True)
+    etiquetas=[]
+    for etiqueta,valores in [("Modalidad",modalidades_elegidas),("Región",regiones_elegidas),("Nivel",niveles_elegidos)]:
+        if valores: etiquetas.append(etiqueta+": "+", ".join(valores))
+    if categorias_elegidas: etiquetas.append("Área: "+", ".join(str(nombres_categoria[x]) for x in categorias_elegidas))
+    if etiquetas: st.caption(" · ".join(etiquetas))
 
-    seccion("01", "Panorama de publicaciones", "Volumen de ofertas y modalidades de trabajo")
-    a,b = st.columns(2)
+    # El catálogo de empresas es una referencia completa, no una cohorte de seis meses.
+    total_empresas=tablas["empresas"]["_id"].dropna().nunique()
+    abiertas=ofertas.loc[ofertas["status"].eq("OPEN")].copy()
+    vacantes=metricas.resumen_vacantes(abiertas)
+    valor_vacantes=vacantes["vacantes_declaradas"]
+    tarjetas=[
+        ("Empresas registradas",numero(total_empresas),"Catálogo completo · no cambia con filtros","#0047C7"),
+        ("Ofertas creadas",numero(len(ofertas)),"Período y filtros seleccionados","#087CFA"),
+        ("Postulaciones",numero(len(postulaciones)),"Creadas en el período seleccionado","#008F97"),
+        ("Vacantes disponibles",numero(valor_vacantes) if valor_vacantes is not None else "Sin dato","Declaradas en ofertas actualmente abiertas","#008F97"),
+        ("Ofertas abiertas",numero(len(abiertas)),"Creadas en el período · estado actual","#087CFA"),
+    ]
+    for columna,(titulo,valor,nota,color) in zip(st.columns(5),tarjetas):
+        with columna: tarjeta(titulo,valor,nota,color)
+    if valor_vacantes is None:
+        st.caption("Vacantes disponibles: sin información válida declarada en ofertas abiertas de esta selección. No se estima a partir de la cantidad de ofertas.")
+    else:
+        st.caption(f"Vacantes: dato válido en {vacantes['ofertas_con_vacantes_validas']} de {len(abiertas)} ofertas abiertas; las restantes no se contabilizan en la suma.")
+    if ofertas.empty and postulaciones.empty:
+        st.info("No hay publicaciones ni postulaciones para esta combinación. Cambia la selección o pulsa Limpiar filtros.")
+
+    seccion("01","Evolución de la actividad","Ofertas y postulaciones creadas durante los seis meses seleccionados")
+    a,b=st.columns(2)
     with a:
         fig=graficos.ofertas_por_mes(mensual(metricas.ofertas_por_mes(ofertas),meses))
         mostrar(fig,"empresas_ofertas_mes",margen=65)
-    with b: mostrar(graficos.ofertas_por_modalidad(metricas.ofertas_por_modalidad(ofertas)),"empresas_modalidad",margen=100)
-    with st.expander("Ver estados y origen de las ofertas"):
-        a,b=st.columns(2)
-        with a: mostrar(graficos.ofertas_por_estado(metricas.ofertas_por_estado(ofertas)),"empresas_estado",margen=65)
-        with b: mostrar(graficos.ofertas_por_origen(metricas.ofertas_por_origen(ofertas)),"empresas_origen",margen=125)
-
-    seccion("02", "Respuesta a las ofertas", "Postulaciones registradas y publicaciones que atraen más candidaturas")
-    a,b=st.columns(2)
-    with a:
+    with b:
         fig=graficos.postulaciones_por_mes(mensual(metricas.postulaciones_por_mes(postulaciones),meses))
         fig.update_traces(line_color="#008F97",marker_color="#14B8A6",fillcolor="rgba(20,184,166,0.10)")
         mostrar(fig,"empresas_post_mes",margen=65)
-    with b: mostrar(graficos.postulaciones_por_estado(metricas.postulaciones_por_estado(postulaciones)),"empresas_post_estado",color="#008F97",margen=135)
-    contexto=seleccion["ofertas_contexto"]
-    ranking=metricas.ranking_ofertas_postulaciones(contexto.loc[contexto["cantidad_postulaciones"].gt(0)])
-    if not ranking.empty: mostrar(graficos.ranking_ofertas_postulaciones(ranking),"empresas_post_ranking",alto=430,color="#008F97",margen=300)
-    else: st.caption("No hay ofertas con postulaciones asociadas en esta selección.")
 
-    seccion("03", "Mercado y perfiles", "Dónde se publican las oportunidades y qué niveles se solicitan")
+    seccion("02","Perfiles que buscan las empresas","Área profesional y nivel del puesto")
+    pc=seleccion['ofertas_categorias']
+    cat=metricas.ofertas_por_categoria(pc)
+    a,b=st.columns(2)
+    with a:
+        if not cat.empty:
+            fig=graficos.ofertas_por_categoria(cat.head(10))
+            fig.update_layout(title_text="Ofertas por área profesional")
+            mostrar(fig,"empresas_area",alto=420,color="#087CFA",margen=225)
+        else: st.info("Sin áreas profesionales vinculadas en esta selección.")
+        n=pc.loc[pc['vinculo_categoria'].eq('both'),'oferta_id'].nunique()
+        st.caption(f"{numero(n)} de {numero(len(ofertas))} ofertas con área válida. Una oferta puede pertenecer a varias áreas. Se muestran las diez principales.")
+    with b:
+        if not ofertas.empty:
+            fig=graficos.ofertas_por_nivel(metricas.ofertas_por_nivel(ofertas))
+            fig.update_layout(title_text="Ofertas por nivel del puesto")
+            mostrar(fig,"empresas_nivel",alto=420,color="#008F97",margen=150)
+        else: st.info("Sin ofertas para comparar niveles.")
+        st.caption("Clasificación unificada del nivel laboral. Los códigos originales se conservan en el detalle; no se repite su gráfico.")
+
+    seccion("03","Condiciones y ubicación","Modalidades de trabajo y distribución regional")
     a,b=st.columns(2)
     region=metricas.ofertas_por_region(ofertas)
     with a:
-        mostrar(graficos.ofertas_por_region(region.head(8)),"empresas_region",alto=390,color="#087CFA",margen=145)
-        st.caption("Hasta ocho regiones con más ofertas. El detalle completo está disponible debajo.")
-    with b: mostrar(graficos.ofertas_por_nivel(metricas.ofertas_por_nivel(ofertas)),"empresas_nivel",alto=390,color="#7856D8",margen=150)
-    with st.expander("Ver distribución regional completa"):
-        st.dataframe(region.rename(columns={"region":"Región","cantidad_ofertas":"Ofertas","porcentaje":"Porcentaje"}),hide_index=True,use_container_width=True)
+        if not ofertas.empty: mostrar(graficos.ofertas_por_modalidad(metricas.ofertas_por_modalidad(ofertas)),"empresas_modalidad",alto=390,margen=110)
+        else: st.info("Sin ofertas para comparar modalidades.")
+    with b:
+        if not region.empty: mostrar(graficos.ofertas_por_region(region.head(10)),"empresas_region",alto=390,color="#087CFA",margen=150)
+        else: st.info("Sin ofertas para comparar regiones.")
+    with st.expander("Ver todas las regiones y áreas profesionales"):
+        st.dataframe(region.rename(columns={'region':'Región','cantidad_ofertas':'Ofertas','porcentaje':'Porcentaje'}),hide_index=True,use_container_width=True)
+        st.dataframe(cat.drop(columns=['categoria_id'],errors='ignore').rename(columns={'categoria_nombre':'Área profesional','cantidad_ofertas':'Ofertas'}),hide_index=True,use_container_width=True)
 
-    seccion("04", "Demanda profesional", "Categorías y requisitos informados en las publicaciones")
-    pc=seleccion["ofertas_categorias"];pr=seleccion["ofertas_requisitos"]
-    cat=metricas.ofertas_por_categoria(pc)
-    req=metricas.ranking_requisitos(pr,top=10)
+    seccion("04","Empresas que publican y herramientas solicitadas","Publicaciones por empleador y conocimientos técnicos demandados")
     a,b=st.columns(2)
     with a:
-        if not cat.empty: mostrar(graficos.ofertas_por_categoria(cat.head(8)),"empresas_cat",alto=430,color="#7856D8",margen=220)
-        else: st.info("Sin categorías vinculadas para esta selección.")
-        n=pc.loc[pc["vinculo_categoria"].eq("both"),"oferta_id"].nunique()
-        st.caption(f"{numero(n)} de {numero(len(ofertas))} ofertas con categoría válida. Una oferta puede tener varias. Se muestran hasta ocho categorías.")
+        if not ofertas.empty:
+            empleadores=extra.distribucion(ofertas,'empleador_mostrado','Empleador')
+            mostrar(extra.barras(empleadores,'Empleador','Empresas con más ofertas creadas','#087CFA'),"empresas_ranking_unico",alto=420,margen=225)
+        else: st.info("Sin publicaciones para construir el ranking.")
+        st.caption("Incluye empleadores externos. Se agrupan por nombre mostrado; nombres iguales no garantizan una misma identidad legal.")
     with b:
-        if not req.empty: mostrar(graficos.ranking_requisitos(req),"empresas_req",alto=430,color="#C47B0A",margen=175)
-        else: st.info("Sin requisitos vinculados para esta selección.")
-        cobertura_req=metricas.cobertura_requisitos(ofertas,pr)
-        porcentaje=cobertura_req["porcentaje_con_requisitos_vinculados"]
-        st.caption("Sin ofertas para calcular cobertura." if porcentaje is None else f"Requisitos vinculados en el {porcentaje:.1f}% de las ofertas. Se muestran hasta diez requisitos; no representan solo habilidades.")
-    with st.expander("Explorar categorías y modalidades en detalle"):
-        if not cat.empty:
-            mostrar(graficos.categorias_por_modalidad(metricas.categorias_por_modalidad(ofertas,pc)),"empresas_calor",alto=max(420,len(cat)*27+140),margen=320)
-        st.dataframe(cat,hide_index=True,use_container_width=True)
+        herramientas=extra.ranking_herramientas(ofertas)
+        if not herramientas.empty: mostrar(extra.barras(herramientas,'Herramienta','Herramientas y programas solicitados','#008F97'),"empresas_herramientas",alto=420,margen=145)
+        else: st.info("Sin herramientas reconocidas en los textos de esta selección.")
+        st.caption("Una oferta cuenta una vez por herramienta. Detección por palabras clave en skills o, si falta, requirements. Se muestran las diez principales.")
 
-    seccion("05", "Empresas y publicaciones", "Empresas registradas con ofertas vinculadas en el período")
-    ranking_emp=metricas.ranking_empresas_por_ofertas(ofertas)
-    if not ranking_emp.empty: mostrar(graficos.ranking_empresas_por_ofertas(ranking_emp),"empresas_ranking",alto=420,color="#087CFA",margen=310)
-    else: st.caption("Sin ofertas vinculadas a empresas registradas en esta selección.")
-    st.caption("Los empleadores externos identificados solo por nombre no se incluyen en este ranking.")
-    with st.expander("Consultar ofertas de la selección"):
-        detalle=ofertas[["title","empleador_mostrado","origen_oferta","geographicDepartment","nivel_laboral_nombre","status","createdAt","cantidad_postulaciones"]].copy()
-        detalle["createdAt"]=detalle["createdAt"].dt.tz_convert("America/Lima").dt.strftime("%d/%m/%Y %H:%M")
-        detalle=detalle.rename(columns={"title":"Oferta","empleador_mostrado":"Empleador","origen_oferta":"Origen","geographicDepartment":"Región","nivel_laboral_nombre":"Nivel","status":"Estado actual","createdAt":"Creación · Lima","cantidad_postulaciones":"Postulaciones del período"})
+    seccion("05","Respuesta de los postulantes","Estado actual de las postulaciones y ofertas que reciben más candidaturas")
+    a,b=st.columns(2)
+    with a:
+        if not postulaciones.empty:
+            fig=graficos.postulaciones_por_estado(metricas.postulaciones_por_estado(postulaciones))
+            fig.update_layout(title_text="Estado actual de las postulaciones")
+            mostrar(fig,"empresas_post_estado",alto=420,color="#008F97",margen=145)
+        else: st.info("Sin postulaciones para esta selección.")
+        st.caption("Es el estado de cada postulación, no una característica permanente de la persona.")
+    with b:
+        contexto=seleccion['ofertas_contexto']
+        ranking=metricas.ranking_ofertas_postulaciones(contexto.loc[contexto['cantidad_postulaciones'].gt(0)])
+        if not ranking.empty: mostrar(graficos.ranking_ofertas_postulaciones(ranking),"empresas_ranking_post",alto=420,color="#087CFA",margen=220)
+        else: st.info("No hay ofertas con postulaciones registradas en la selección.")
+        st.caption("Este ranking conserva ofertas anteriores al período si recibieron postulaciones durante los seis meses.")
+
+    seccion("06","Seguimiento de programas","Participación y desarrollo del talento durante el período completo de cada programa")
+    st.info("El seguimiento de programas todavía no está conectado. Debemos confirmar la relación entre empresa, programa, grupo y participantes antes de mostrar resultados.")
+    with st.expander("Qué incluirá el seguimiento de programas"):
+        st.markdown("""**Indicadores:** participantes inscritos, participantes con actividad, perfil o CV completado, autoconocimiento y evaluaciones realizadas.
+
+**Gráficos:** evolución semanal de la participación; uso de funcionalidades; avance de perfil, CV y autoconocimiento; habilidades técnicas y personales; comparación de habilidades con la demanda laboral cuando existan vínculos y resultados disponibles.
+
+**Detalle:** selección de un participante con acceso autorizado para consultar su avance.
+
+Se utilizará el período completo del programa. Los filtros de modalidad, región y nivel de las ofertas no recortarán automáticamente a sus participantes. Sin información disponible no se mostrará cero.""")
+
+    with st.expander("Consultar detalle de ofertas"):
+        campos=['title','empleador_mostrado','origen_oferta','geographicDepartment','nivel_laboral_nombre','jobType','status','createdAt','vacancies','cantidad_postulaciones']
+        detalle=ofertas.reindex(columns=campos).copy()
+        detalle['createdAt']=pd.to_datetime(detalle['createdAt'],utc=True,errors='coerce').dt.tz_convert('America/Lima').dt.strftime('%d/%m/%Y %H:%M')
+        detalle=detalle.rename(columns={'title':'Oferta','empleador_mostrado':'Empleador','origen_oferta':'Origen','geographicDepartment':'Región','nivel_laboral_nombre':'Nivel del puesto','jobType':'Código original del puesto','status':'Estado actual','createdAt':'Creación · Lima','vacancies':'Vacantes declaradas','cantidad_postulaciones':'Postulaciones del período'})
         st.dataframe(detalle,hide_index=True,use_container_width=True)
     with st.expander("Cómo interpretar los indicadores"):
-        st.markdown("""- Se utilizan los seis meses calendario completos anteriores al mes de consulta.
-- Ofertas y postulaciones se seleccionan por sus respectivas fechas de creación.
-- Las postulaciones pueden corresponder a ofertas publicadas antes del período; el ranking de candidaturas conserva esas ofertas como contexto.
-- La tarjeta de ofertas con postulaciones exige que ambas se hayan creado en el período.
-- Los estados son los de la lectura disponible, no un historial al cierre del período.
-- Las candidaturas recibidas en sitios externos pueden no estar registradas aquí.
-- La carga se conserva en memoria hasta actualizarla o vencer su duración configurada.
-""")
+        st.markdown("""- El total de empresas corresponde al catálogo completo y no cambia con los filtros laborales.
+- Las ofertas y postulaciones se seleccionan por sus respectivas fechas de creación, durante seis meses completos.
+- Los estados corresponden a la última lectura disponible; no representan el cierre histórico del período.
+- Las vacantes disponibles suman valores declarados válidos en ofertas abiertas de la selección. Un dato ausente no equivale a cero.
+- Los programas tendrán su propio período completo y requieren relaciones verificadas.
+- Las candidaturas realizadas fuera de la plataforma pueden no estar registradas aquí.""")

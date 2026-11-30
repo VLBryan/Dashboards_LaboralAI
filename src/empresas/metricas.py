@@ -1143,3 +1143,21 @@ def categorias_por_modalidad(ofertas, ofertas_categorias):
         .nunique()
         .reset_index(name="cantidad_ofertas")
     )
+
+def resumen_vacantes(ofertas):
+    """Sumar solo vacantes declaradas válidas, sin inventar las ausentes."""
+    originales = ofertas["vacancies"]
+    numericas = pd.to_numeric(originales, errors="coerce")
+    booleanos = originales.map(lambda valor: isinstance(valor, bool))
+    validas = (numericas.notna() & numericas.ge(0)
+               & numericas.mod(1).eq(0) & ~booleanos)
+    informadas = int(validas.sum())
+    total = len(ofertas)
+    return {
+        "total_ofertas": total,
+        "ofertas_con_vacantes_validas": informadas,
+        "ofertas_sin_dato": int(originales.isna().sum()),
+        "ofertas_con_dato_invalido": int((originales.notna() & ~validas).sum()),
+        "vacantes_declaradas": int(numericas.loc[validas].sum()) if informadas else None,
+        "porcentaje_cobertura": informadas / total * 100 if total else None,
+    }

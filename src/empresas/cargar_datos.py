@@ -118,7 +118,7 @@ def cargar_auditoria_organizaciones(mongo_uri, db_name):
 
 def cargar_ofertas(mongo_uri, db_name):
     """Leer los campos analíticos de las ofertas laborales."""
-    campos = ['_id', 'companyId', 'companyName', 'externalCompanyName', 'normalizedCompanyName', 'isExternalOffer', 'title', 'categoryIds', 'allCategories', 'department', 'geographicDepartment', 'country', 'province', 'district', 'location', 'modality', 'jobType', 'jobLevel', 'status', 'salaryMin', 'salaryMax', 'currency', 'isSalaryVisible', 'requirements', 'createdAt', 'updatedAt', 'publishUntil']
+    campos = ['_id', 'companyId', 'companyName', 'externalCompanyName', 'normalizedCompanyName', 'isExternalOffer', 'title', 'categoryIds', 'allCategories', 'department', 'geographicDepartment', 'country', 'province', 'district', 'location', 'modality', 'jobType', 'jobLevel', 'status', 'salaryMin', 'salaryMax', 'currency', 'isSalaryVisible', 'requirements', 'createdAt', 'updatedAt', 'publishUntil', 'vacancies', 'skills', 'professionalArea']
     proyeccion = {campo: 1 for campo in campos}
     with get_mongo_client(mongo_uri) as client:
         documentos = list(client[db_name]['jobs'].find({}, proyeccion))
