@@ -1547,3 +1547,88 @@ def filtrar_seleccion_por_empresa(seleccion, empresa_id=None):
         ].copy()
 
     return resultado
+
+
+def normalizar_modalidad_oferta(serie):
+    """Unificar las etiquetas de modalidad."""
+    return (
+        serie.astype("string")
+        .str.strip()
+        .str.lower()
+        .replace("", "Sin especificar")
+        .fillna("Sin especificar")
+        .replace({
+            "presencial": "Presencial",
+            "hibrido": "Híbrido",
+            "híbrido": "Híbrido",
+            "remoto": "Remoto",
+        })
+    )
+
+
+def normalizar_region_oferta(serie):
+    """Preparar regiones y señalar valores ausentes."""
+    return (
+        serie.astype("string")
+        .str.strip()
+        .replace("", "Sin ubicación informada")
+        .fillna("Sin ubicación informada")
+    )
+
+
+def filtrar_seleccion_por_caracteristicas(
+    seleccion, modalidades=None, regiones=None
+):
+    """Filtrar las tablas por características de sus ofertas."""
+    modalidades = list(modalidades or [])
+    regiones = list(regiones or [])
+
+    if not modalidades and not regiones:
+        return seleccion.copy()
+
+    resultado = seleccion.copy()
+    contexto = seleccion["ofertas_contexto"]
+
+    mascara = pd.Series(True, index=contexto.index)
+
+    if modalidades:
+        mascara &= normalizar_modalidad_oferta(
+            contexto["modality"]
+        ).isin(modalidades)
+
+    if regiones:
+        mascara &= normalizar_region_oferta(
+            contexto["geographicDepartment"]
+        ).isin(regiones)
+
+    contexto = contexto.loc[mascara].copy()
+
+    ofertas = seleccion["ofertas"].loc[
+        seleccion["ofertas"]["_id"].isin(contexto["_id"])
+    ].copy()
+
+    postulaciones = seleccion["postulaciones"].loc[
+        seleccion["postulaciones"]["job"].isin(contexto["_id"])
+    ].copy()
+
+    resultado["postulaciones"] = postulaciones
+
+    resultado["ofertas"] = recalcular_postulaciones_por_oferta(
+        ofertas, postulaciones
+    )
+
+    resultado["ofertas_contexto"] = (
+        recalcular_postulaciones_por_oferta(
+            contexto, postulaciones
+        )
+    )
+
+    for nombre in [
+        "ofertas_categorias",
+        "ofertas_requisitos",
+    ]:
+        resultado[nombre] = seleccion[nombre].loc[
+            seleccion[nombre]["oferta_id"].isin(ofertas["_id"])
+        ].copy()
+
+    return resultado
