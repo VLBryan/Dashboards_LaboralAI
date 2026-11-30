@@ -248,16 +248,9 @@ with st.container(key="empresas_dashboard"):
         else: st.info("No hay ofertas con postulaciones registradas en la selección.")
         st.caption("Este ranking conserva ofertas anteriores al período si recibieron postulaciones durante los seis meses.")
 
-    seccion("06","Seguimiento de programas","Participación y desarrollo del talento durante el período completo de cada programa")
-    st.info("El seguimiento de programas todavía no está conectado. Debemos confirmar la relación entre empresa, programa, grupo y participantes antes de mostrar resultados.")
-    with st.expander("Qué incluirá el seguimiento de programas"):
-        st.markdown("""**Indicadores:** participantes inscritos, participantes con actividad, perfil o CV completado, autoconocimiento y evaluaciones realizadas.
-
-**Gráficos:** evolución semanal de la participación; uso de funcionalidades; avance de perfil, CV y autoconocimiento; habilidades técnicas y personales; comparación de habilidades con la demanda laboral cuando existan vínculos y resultados disponibles.
-
-**Detalle:** selección de un participante con acceso autorizado para consultar su avance.
-
-Se utilizará el período completo del programa. Los filtros de modalidad, región y nivel de las ofertas no recortarán automáticamente a sus participantes. Sin información disponible no se mostrará cero.""")
+    seccion("06","Seguimiento de programas","Participación, desarrollo y uso de Laboral.AI durante todo el seguimiento disponible")
+    from src.empresas.programas import mostrar_seguimiento_programas
+    mostrar_seguimiento_programas(mostrar, tarjeta, numero)
 
     with st.expander("Consultar detalle de ofertas"):
         campos=['title','empleador_mostrado','origen_oferta','geographicDepartment','nivel_laboral_nombre','jobType','status','createdAt','vacancies','cantidad_postulaciones']

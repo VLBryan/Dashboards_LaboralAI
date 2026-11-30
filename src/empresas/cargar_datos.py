@@ -281,3 +281,39 @@ def cargar_empresas(db_name: str = DB_NAME) -> dict[str, pd.DataFrame]:
 def actualizar_cache_empresas() -> None:
     """Forzar una lectura nueva en la próxima llamada al cargador."""
     invalidar_cache_modulo(cargar_empresas, modulo=MODULO_KEY)
+
+
+# Fuente del programa BCP: versión fija de los mismos archivos del tablero original.
+# Se descargan y procesan exclusivamente en RAM; no se exportan datos personales.
+BCP_FUENTE_COMMIT = "e3d996cf1fc14ea76cd874cfb51b24680532049b"
+BCP_FUENTE_URL = ("https://raw.githubusercontent.com/karensoplopuco/"
+                  "Dashboard-de-postulantes/" + BCP_FUENTE_COMMIT + "/data/indicadores_bcp.xlsx")
+
+def leer_fuente_programa_bcp(contenido):
+    """Conservar únicamente campos analíticos; descartar nombres, contactos y CV completos."""
+    from io import BytesIO
+    campos = {
+        "Participantes": ["user_id", "tiene_cv", "educaciones", "experiencias", "hard_skills", "soft_skills", "ikigai_iniciado", "ikigai_completado", "ikigai_resultado", "cursos_inscritos", "evaluaciones_resultados", "evaluaciones_registros", "chatbot_conversaciones", "chatbot_mensajes", "alertas_empleo", "analisis_compatibilidad", "eventos_registrados"],
+        "Actividad": ["user_id", "fecha", "funcionalidad"],
+        "Skills": ["user_id", "name", "tipo_normalizado"],
+        "Ikigai_Perfil": ["user_id", "areas_trabajo_sugeridas"],
+        "Compatibilidad": ["_id", "userId", "createdAt", "status", "compatibilityPercentage"],
+    }
+    with pd.ExcelFile(BytesIO(contenido), engine="openpyxl") as libro:
+        if 'Participantes' not in libro.sheet_names:
+            raise ValueError('La fuente no contiene un maestro de participantes.')
+        tablas={}
+        for hoja,columnas in campos.items():
+            if hoja in libro.sheet_names:
+                tabla=pd.read_excel(libro,sheet_name=hoja,usecols=lambda c:c in columnas).reindex(columns=columnas)
+            else: tabla=pd.DataFrame(columns=columnas)
+            tablas[hoja]=tabla
+    return tablas
+
+@st.cache_data(ttl=CACHE_TTL_SECONDS, show_spinner="Cargando seguimiento del programa BCP...")
+def cargar_programa_bcp():
+    """Leer el corte publicado del programa original; caché RAM, sin consultar otro MongoDB."""
+    import requests
+    respuesta=requests.get(BCP_FUENTE_URL,timeout=(10,45))
+    respuesta.raise_for_status()
+    return leer_fuente_programa_bcp(respuesta.content)
