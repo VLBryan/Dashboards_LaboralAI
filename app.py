@@ -25,7 +25,7 @@ cargar_estilos()
 # y añade aquí una entrada `st.Page(...)`.
 paginas = [
     st.Page("pages/0_Inicio.py", title="Inicio & Caché", icon="🏠", default=True),
-    st.Page("pages/1_Postulantes.py", title="Postulantes", icon="🧑‍💼"),
+    st.Page("pages/1_Postulantes.py", title="Postulantes", icon="🧑"),
     st.Page("pages/2_Empresas.py", title="Empresas", icon="🏢"),
     st.Page("pages/3_Eventos.py", title="Eventos", icon="🎟️"),
 ]
