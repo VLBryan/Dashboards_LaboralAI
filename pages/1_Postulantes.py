@@ -144,11 +144,37 @@ with tab_resumen:
     if solo_pagadores_t1:
         df_t1 = df_t1[df_t1["es_pagador"]]
 
+    kpis_hist = calcular_kpis_postulantes(df_postulantes)
     kpis = calcular_kpis_postulantes(df_t1)
 
+    etiqueta_periodo = "Últimos 6 meses" if periodo_sel == "Últimos 6 meses" else periodo_sel
+    pct_hist_postulantes = (
+        round((kpis["total_postulantes"] / kpis_hist["total_postulantes"]) * 100, 1)
+        if kpis_hist["total_postulantes"] > 0
+        else 0.0
+    )
+
+    st.markdown("##### Consolidado Histórico Total (Toda la data)")
+    h1, h2, h3, h4, h5 = st.columns(5)
+    with h1.container(border=True):
+        st.metric("Total Postulantes (Histórico)", f"{kpis_hist['total_postulantes']:,}")
+    with h2.container(border=True):
+        st.metric("Cuentas Activas (Histórico)", f"{kpis_hist['usuarios_activos_cuenta']:,}")
+    with h3.container(border=True):
+        st.metric("Con CV Creado (Histórico)", f"{kpis_hist['postulantes_con_cv']:,}", f"{kpis_hist['pct_con_cv']}%")
+    with h4.container(border=True):
+        st.metric("Postulaciones (Histórico)", f"{kpis_hist['total_postulaciones']:,}")
+    with h5.container(border=True):
+        st.metric("Usuarios Pagadores (Histórico)", f"{kpis_hist['usuarios_pagadores']:,}")
+
+    st.markdown(f"##### Métricas del Filtro Activo ({etiqueta_periodo})")
     c1, c2, c3, c4, c5 = st.columns(5)
     with c1.container(border=True):
-        st.metric("Total Postulantes", f"{kpis['total_postulantes']:,}")
+        st.metric(
+            f"Total Postulantes ({etiqueta_periodo})",
+            f"{kpis['total_postulantes']:,}",
+            f"{pct_hist_postulantes}% del histórico",
+        )
     with c2.container(border=True):
         st.metric("Cuentas Activas", f"{kpis['usuarios_activos_cuenta']:,}")
     with c3.container(border=True):
