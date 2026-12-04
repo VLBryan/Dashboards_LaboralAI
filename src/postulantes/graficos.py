@@ -59,22 +59,50 @@ def grafico_evolucion_area(df_mensual: pd.DataFrame) -> go.Figure:
 
 
 def grafico_embudo_conversion(df_embudo: pd.DataFrame) -> go.Figure:
-    """Embudo de conversión con paleta contrastada."""
+    """Embudo de conversión con métricas iniciales, paso a paso y drop-off."""
     if df_embudo.empty:
         return go.Figure()
 
+    df = df_embudo.copy()
+    inicial = max(float(df["cantidad"].iloc[0]), 1.0)
+    df["pct_inicial"] = (df["cantidad"] / inicial) * 100
+    df["pct_anterior"] = (df["cantidad"] / df["cantidad"].shift(1).fillna(df["cantidad"])) * 100
+    df["dropoff"] = (100 - df["pct_anterior"]).clip(lower=0)
+
+    etiquetas = [
+        f"<b>{cant:,}</b> ({p_ini:.1f}% total | {p_ant:.1f}% paso)"
+        if i > 0
+        else f"<b>{cant:,}</b> (100% base)"
+        for i, (cant, p_ini, p_ant) in enumerate(
+            zip(df["cantidad"], df["pct_inicial"], df["pct_anterior"])
+        )
+    ]
+
+    paleta_embudo = ["#0F4C81", "#039BE5", "#00897B", "#5E35B1", "#F4B400", "#FB8C00"]
+
     fig = go.Figure(
         go.Funnel(
-            y=df_embudo["etapa"],
-            x=df_embudo["cantidad"],
-            textinfo="value+percent initial",
-            textfont=dict(size=12, color="#FFFFFF"),
-            marker=dict(color=["#0F4C81", "#039BE5", "#00897B", "#F4B400"]),
-            connector=dict(line=dict(color="rgba(16, 42, 67, 0.15)", width=1)),
+            y=df["etapa"],
+            x=df["cantidad"],
+            text=etiquetas,
+            textinfo="text",
+            textposition="auto",
+            insidetextfont=dict(size=12, color="#FFFFFF"),
+            outsidetextfont=dict(size=12, color="#102A43"),
+            marker=dict(color=paleta_embudo[: len(df)]),
+            connector=dict(line=dict(color="rgba(16, 42, 67, 0.18)", width=1.5)),
+            customdata=df[["pct_inicial", "pct_anterior", "dropoff"]].to_numpy(),
+            hovertemplate=(
+                "<b>%{y}</b><br>"
+                "Postulantes: <b>%{x:,}</b><br>"
+                "% del total registrado: <b>%{customdata[0]:.1f}%</b><br>"
+                "Conversión desde etapa previa: <b>%{customdata[1]:.1f}%</b><br>"
+                "Caída en este paso (drop-off): <b>%{customdata[2]:.1f}%</b>"
+                "<extra></extra>"
+            ),
         )
     )
-    return _estilizar_figura(fig, "Embudo de Conversión de Usuarios", alto=370)
-
+    return _estilizar_figura(fig, "Embudo de Conversión y Retención de Usuarios", alto=400, margen_der=110)
 
 def grafico_dona(df_grupo: pd.DataFrame, col_cat: str, titulo: str, alto: int = 350) -> go.Figure:
     """Gráfico de dona moderno con etiquetas limpias."""
