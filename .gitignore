@@ -1,5 +1,6 @@
 # Virtual Environment
 .venv/
+ENV/
 
 # Python
 __pycache__/
@@ -8,10 +9,18 @@ __pycache__/
 
 # Entorno
 .env
+*.DS_Store
 
 # Evitar subir accidentalmente archivos de datos locales si alguien exporta algo manualmente
 *.pkl
 *.parquet
+
+# Cache de datos
+cache/
+*.csv
+
+# Logs
+*.log
 
 # Streamlit
 .streamlit/
@@ -21,3 +30,5 @@ __pycache__/
 
 # Jupyter
 .ipynb_checkpoints/
+
+.idea/
