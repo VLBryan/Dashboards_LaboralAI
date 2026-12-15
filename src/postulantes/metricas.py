@@ -58,15 +58,29 @@ def calcular_kpis_postulantes(df: pd.DataFrame) -> dict[str, int | float]:
 
 
 def calcular_embudo_conversion(df: pd.DataFrame) -> pd.DataFrame:
-    """Construye la tabla del embudo de conversión (Total -> Con CV -> Activos 7d -> Pagadores)."""
+    """Construye el embudo de conversión completo de postulantes en 6 etapas progresivas."""
     if df.empty:
         return pd.DataFrame(columns=["etapa", "cantidad"])
 
+    total = len(df)
+    activas = int(df["cuenta_activa"].sum()) if "cuenta_activa" in df.columns else total
+    con_cv = int(df["tiene_cv"].sum()) if "tiene_cv" in df.columns else 0
+
+    cols_interaccion = [
+        c for c in ("total_chats_ia", "total_quizzes", "total_cursos", "total_analisis_empleabilidad")
+        if c in df.columns
+    ]
+    con_interaccion = int((df[cols_interaccion].sum(axis=1) > 0).sum()) if cols_interaccion else 0
+    con_postulacion = int((df["total_postulaciones"] > 0).sum()) if "total_postulaciones" in df.columns else 0
+    pagadores = int(df["es_pagador"].sum()) if "es_pagador" in df.columns else 0
+
     etapas = [
-        ("Usuarios Registrados", len(df)),
-        ("Con CV Completado", int(df["tiene_cv"].sum()) if "tiene_cv" in df.columns else 0),
-        ("Activos Recientes (7d)", int(df["activo_7d"].sum()) if "activo_7d" in df.columns else 0),
-        ("Usuarios Pagadores", int(df["es_pagador"].sum()) if "es_pagador" in df.columns else 0),
+        ("1. Usuarios Registrados", total),
+        ("2. Cuentas Activas", activas),
+        ("3. Con CV Completado", con_cv),
+        ("4. Interactuaron (IA / Cursos / Quiz)", con_interaccion),
+        ("5. Con Postulaciones Realizadas", con_postulacion),
+        ("6. Usuarios Pagadores", pagadores),
     ]
     return pd.DataFrame(etapas, columns=["etapa", "cantidad"])
 
