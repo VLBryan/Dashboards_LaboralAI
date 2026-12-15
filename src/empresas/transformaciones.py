@@ -1368,9 +1368,25 @@ def recalcular_postulaciones_por_oferta(ofertas, postulaciones):
     return resultado
 
 
-def preparar_datos_periodo(tablas):
-    """Preparar ofertas, postulaciones y puentes del período."""
-    inicio, fin = obtener_periodo_seis_meses()
+def preparar_datos_periodo(tablas, modo="seis_meses"):
+    """Preparar ofertas y postulaciones para todo el historial o seis meses completos."""
+    if modo == "seis_meses":
+        inicio, fin = obtener_periodo_seis_meses()
+    elif modo == "todo":
+        fechas = []
+        for tabla in (tablas["ofertas"], tablas["postulaciones"]):
+            if "createdAt" in tabla:
+                fecha = pd.to_datetime(tabla["createdAt"], errors="coerce", utc=True).dropna()
+                if not fecha.empty:
+                    fechas.append(fecha)
+        if fechas:
+            inicio = min(serie.min() for serie in fechas).tz_convert("America/Lima").normalize()
+            fin = max(serie.max() for serie in fechas).tz_convert("America/Lima").normalize() + pd.Timedelta(days=1)
+        else:
+            fin = pd.Timestamp.now(tz="America/Lima").normalize()
+            inicio = fin
+    else:
+        raise ValueError("modo debe ser 'todo' o 'seis_meses'.")
 
     postulaciones = filtrar_por_periodo(
         tablas["postulaciones"],
