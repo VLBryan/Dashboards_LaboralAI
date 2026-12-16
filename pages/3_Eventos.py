@@ -113,16 +113,10 @@ with col4:
         st.subheader("Eventos por modalidad")
         grafico(G.eventos_por_modalidad(M.eventos_por_modalidad(eventos_filtrados)))
 
-titulo_seccion("Categorías y tipos de eventos")
-col5, col6 = st.columns(2, gap="medium")
-with col5:
-    with st.container(border=True):
-        st.subheader("Inscripciones por categoría")
-        grafico(G.inscripciones_por_categoria(M.inscripciones_por_categoria(datos)))
-with col6:
-    with st.container(border=True):
-        st.subheader("Eventos por tipo")
-        grafico(G.eventos_por_tipo(M.eventos_por_tipo(eventos_filtrados)))
+titulo_seccion("Categorías de eventos")
+with st.container(border=True):
+    st.subheader("Inscripciones por categoría")
+    grafico(G.inscripciones_por_categoria(M.inscripciones_por_categoria(datos)))
 
 titulo_seccion("Empresas e Instituciones organizadoras")
 with st.container(border=True):
@@ -130,15 +124,9 @@ with st.container(border=True):
     grafico(G.inscripciones_por_empresa(M.inscripciones_por_empresa(datos)))
 
 titulo_seccion("Análisis de participantes")
-col7, col8 = st.columns(2, gap="medium")
-with col7:
-    with st.container(border=True):
-        st.subheader("Creación de cuentas respecto al evento")
-        grafico(G.creacion_cuentas(M.participantes_creacion_cuenta(datos, eventos_filtrados)), 350)
-with col8:
-    with st.container(border=True):
-        st.subheader("Relación de los participantes con Laboral.AI")
-        grafico(G.relacion_laboralai(M.participantes_relacion_laboralai(datos)), 350)
+with st.container(border=True):
+    st.subheader("Creación de cuentas respecto al evento")
+    grafico(G.creacion_cuentas(M.participantes_creacion_cuenta(datos, eventos_filtrados)), 350)
 
 titulo_seccion("Análisis de certificados")
 cert = M.kpis_certificados(eventos_filtrados, datos)
