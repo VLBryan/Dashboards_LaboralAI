@@ -114,9 +114,15 @@ with col4:
         grafico(G.eventos_por_modalidad(M.eventos_por_modalidad(eventos_filtrados)))
 
 titulo_seccion("Categorías de eventos")
-with st.container(border=True):
-    st.subheader("Inscripciones por categoría")
-    grafico(G.inscripciones_por_categoria(M.inscripciones_por_categoria(datos)))
+col5, col6 = st.columns(2, gap="medium")
+with col5:
+    with st.container(border=True):
+        st.subheader("Eventos por categoría")
+        grafico(G.eventos_por_categoria(M.eventos_por_categoria(eventos_filtrados)))
+with col6:
+    with st.container(border=True):
+        st.subheader("Inscripciones por categoría")
+        grafico(G.inscripciones_por_categoria(M.inscripciones_por_categoria(datos)))
 
 titulo_seccion("Empresas e Instituciones organizadoras")
 with st.container(border=True):
