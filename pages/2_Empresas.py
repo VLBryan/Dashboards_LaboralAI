@@ -64,7 +64,15 @@ except Exception:
     st.error("No se pudieron cargar los datos. Revisa la conexión local.")
     st.stop()
 
-seleccion = preparar_datos_periodo(tablas)
+modo_periodo = st.sidebar.selectbox(
+    "Período de análisis",
+    ["Todo el historial", "Últimos 6 meses completos"],
+    key="empresas_periodo_analisis",
+)
+seleccion = preparar_datos_periodo(
+    tablas,
+    modo="todo" if modo_periodo == "Todo el historial" else "seis_meses",
+)
 disponibles = tablas["empresas"][["_id", "empresa_nombre"]].rename(
     columns={"_id": "empresa_id"}
 ).dropna(subset=["empresa_id"]).drop_duplicates("empresa_id").sort_values("empresa_nombre")
@@ -119,7 +127,7 @@ seleccion = filtrar_seleccion_por_caracteristicas(
 inicio, fin = seleccion["inicio"], seleccion["fin_exclusivo"]
 ultimo = fin - pd.Timedelta(days=1)
 ofertas, postulaciones = seleccion["ofertas"], seleccion["postulaciones"]
-meses = pd.period_range(start=inicio.date(), periods=6, freq="M").astype(str)
+meses = pd.period_range(start=inicio.date(), end=ultimo.date(), freq="M").astype(str)
 cobertura = metricas.cobertura_postulaciones(ofertas)
 
 # Los selectores CSS se limitan al contenedor de Empresas.
@@ -147,7 +155,9 @@ st.markdown("""
 with st.container(key="empresas_dashboard"):
     nombre = "Panorama de empresas" if empresa is None else nombres[empresa]
     st.markdown('<div class="empresa-hero"><div class="empresa-eyebrow">LABORAL.AI · EMPRESAS Y TALENTO</div>'
-        f'<h1>{escape(nombre)}</h1><p>Actividad laboral · {inicio:%d/%m/%Y} — {ultimo:%d/%m/%Y}</p></div>',unsafe_allow_html=True)
+        f'<h1>{escape(nombre)}</h1><p>{escape(modo_periodo)} · {inicio:%d/%m/%Y} — {ultimo:%d/%m/%Y}</p></div>',unsafe_allow_html=True)
+    if modo_periodo == "Todo el historial":
+        st.caption("Se muestran todos los registros con fecha disponible. Las ofertas y postulaciones se filtran cada una por su propia fecha de creación.")
     etiquetas=[]
     for etiqueta,valores in [("Modalidad",modalidades_elegidas),("Región",regiones_elegidas),("Nivel",niveles_elegidos)]:
         if valores: etiquetas.append(etiqueta+": "+", ".join(valores))
@@ -175,7 +185,7 @@ with st.container(key="empresas_dashboard"):
     if ofertas.empty and postulaciones.empty:
         st.info("No hay publicaciones ni postulaciones para esta combinación. Cambia la selección o pulsa Limpiar filtros.")
 
-    seccion("01","Evolución de la actividad","Ofertas y postulaciones creadas durante los seis meses seleccionados")
+    seccion("01","Evolución de la actividad","Ofertas y postulaciones creadas durante el período seleccionado")
     a,b=st.columns(2)
     with a:
         fig=graficos.ofertas_por_mes(mensual(metricas.ofertas_por_mes(ofertas),meses))
@@ -259,8 +269,9 @@ with st.container(key="empresas_dashboard"):
         detalle=detalle.rename(columns={'title':'Oferta','empleador_mostrado':'Empleador','origen_oferta':'Origen','geographicDepartment':'Región','nivel_laboral_nombre':'Nivel del puesto','jobType':'Código original del puesto','status':'Estado actual','createdAt':'Creación · Lima','vacancies':'Vacantes declaradas','cantidad_postulaciones':'Postulaciones del período'})
         st.dataframe(detalle,hide_index=True,use_container_width=True)
     with st.expander("Cómo interpretar los indicadores"):
-        st.markdown("""- El total de empresas corresponde al catálogo completo y no cambia con los filtros laborales.
-- Las ofertas y postulaciones se seleccionan por sus respectivas fechas de creación, durante seis meses completos.
+        st.markdown("""- El período permite elegir todo el historial disponible o los seis meses calendario completos anteriores al mes actual.
+- Ofertas y postulaciones se seleccionan por sus respectivas fechas de creación.
+- El total de empresas corresponde al catálogo completo y no cambia con los filtros laborales.
 - Los estados corresponden a la última lectura disponible; no representan el cierre histórico del período.
 - Las vacantes disponibles suman valores declarados válidos en ofertas abiertas de la selección. Un dato ausente no equivale a cero.
 - Los programas tendrán su propio período completo y requieren relaciones verificadas.
