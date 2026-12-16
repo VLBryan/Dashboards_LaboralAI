@@ -80,7 +80,7 @@ def _clasificar_rango_conteo(n: int, etiquetas: tuple[str, str, str, str]) -> st
 
 
 def preparar_postulantes(datos: Dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Limpia, cruza las 15 colecciones y construye la tabla maestra de Postulantes."""
+    """Limpia, cruza las colecciones y construye la tabla maestra de Postulantes."""
     base = datos.get("usuarios_base", pd.DataFrame()).copy()
     if base.empty:
         return base
@@ -311,9 +311,68 @@ def preparar_postulantes(datos: Dict[str, pd.DataFrame]) -> pd.DataFrame:
     )
     base["pct_perfil_completado"] = puntos.clip(0, 100)
 
-    hace_7_dias = datetime.now(timezone.utc) - timedelta(days=7)
-    ref_fecha = base["updatedAt"] if "updatedAt" in base.columns else base.get("createdAt")
-    base["activo_7d"] = (ref_fecha >= hace_7_dias) if ref_fecha is not None else False
+    # --- CICLO DEL POSTULANTE (Reconstrucción multi-colección validada) ---
+    fuentes_actividad = [
+        ("user_events", "userId"),
+        ("applications", "applicant"),
+        ("aimessages", "user"),
+        ("creditoperations", "userId"),
+        ("courseenrollments", "user"),
+        ("savedjobs", "user"),
+    ]
+
+    eventos_unificados = []
+    for tabla_act, col_fk_act in fuentes_actividad:
+        df_act = datos.get(tabla_act, pd.DataFrame())
+        if not df_act.empty and col_fk_act in df_act.columns and "createdAt" in df_act.columns:
+            tmp = pd.DataFrame({
+                "u_key": _a_str_limpio(df_act[col_fk_act]),
+                "fecha": pd.to_datetime(df_act["createdAt"], errors="coerce", utc=True),
+            })
+            # Limpieza técnica: filtrar registros sin user_id válido ni fecha válida
+            tmp = tmp[(tmp["u_key"] != "") & (tmp["u_key"] != "None") & (tmp["u_key"] != "nan") & tmp["fecha"].notna()]
+            if not tmp.empty:
+                eventos_unificados.append(tmp)
+
+    if eventos_unificados:
+        df_eventos_all = pd.concat(eventos_unificados, ignore_index=True)
+        df_eventos_all["dia_str"] = df_eventos_all["fecha"].dt.strftime("%Y-%m-%d")
+
+        resumen_ciclo = (
+            df_eventos_all.groupby("u_key", as_index=False)
+            .agg(
+                ultima_actividad=("fecha", "max"),
+                dias_distintos_actividad=("dia_str", "nunique"),
+                total_acciones_ciclo=("fecha", "count"),
+            )
+        )
+        base = base.merge(resumen_ciclo, left_on="user_id", right_on="u_key", how="left").drop(columns=["u_key"])
+    else:
+        base["ultima_actividad"] = pd.NaT
+        base["dias_distintos_actividad"] = 0
+        base["total_acciones_ciclo"] = 0
+
+    base["dias_distintos_actividad"] = base["dias_distintos_actividad"].fillna(0).astype(int)
+    base["total_acciones_ciclo"] = base["total_acciones_ciclo"].fillna(0).astype(int)
+
+    ahora_utc = datetime.now(timezone.utc)
+    hace_30_dias = ahora_utc - timedelta(days=30)
+    hace_7_dias = ahora_utc - timedelta(days=7)
+
+    base["activo_7d"] = base["ultima_actividad"].notna() & (base["ultima_actividad"] >= hace_7_dias)
+    base["activo_30d"] = base["ultima_actividad"].notna() & (base["ultima_actividad"] >= hace_30_dias)
+    base["es_frecuente_30d"] = base["activo_30d"] & (base["dias_distintos_actividad"] >= 3)
+
+    def _clasificar_etapa_ciclo(row: pd.Series) -> str:
+        if row["total_acciones_ciclo"] == 0 or pd.isna(row["ultima_actividad"]):
+            return "1. Desconocido / Sin acción"
+        if row["ultima_actividad"] < hace_30_dias:
+            return "2. Inactivo / Dormido (>30d)"
+        if row["dias_distintos_actividad"] >= 3:
+            return "4. Usuario Frecuente (<=30d y >=3d)"
+        return "3. Usuario Activo (<=30d y 1-2d)"
+
+    base["etapa_ciclo"] = base.apply(_clasificar_etapa_ciclo, axis=1)
 
     return base
 

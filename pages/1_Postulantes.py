@@ -1,4 +1,4 @@
-"""Página unificada del dashboard de Postulantes (23 visualizaciones, filtros por pestaña y Ficha Individual)."""
+"""Página unificada del dashboard de Postulantes (25 visualizaciones, filtros por pestaña y Ficha Individual)."""
 
 from __future__ import annotations
 
@@ -12,14 +12,20 @@ from src.postulantes.graficos import (
     grafico_actividad_individual,
     grafico_barras_horizontales,
     grafico_barras_verticales,
+    grafico_brecha_skills,
+    grafico_ciclo_postulante,
+    grafico_demanda_ofertas_acumulada,
     grafico_dona,
     grafico_embudo_conversion,
     grafico_evolucion_area,
     grafico_radar_individual,
 )
 from src.postulantes.metricas import (
+    agrupar_ciclo_postulante,
     agrupar_columna_categorica,
     agrupar_registros_por_mes,
+    calcular_brecha_skills_mercado,
+    calcular_demanda_ofertas_mensual,
     calcular_embudo_conversion,
     calcular_kpis_postulantes,
     resumen_uso_herramientas,
@@ -28,7 +34,7 @@ from src.postulantes.metricas import (
 from src.postulantes.transformaciones import extraer_top_coleccion_filtrada, preparar_postulantes
 from ui_helpers import render_sidebar_cache_memoria
 
-# Estilos visuales de alto contraste para tarjetas, encabezados y separadores dorados
+# Estilos visuales de alto contraste para jerarquía ejecutiva
 st.markdown(
     """
     <style>
@@ -39,23 +45,96 @@ st.markdown(
         border-radius: 8px;
         font-weight: 600;
         font-size: 15px;
-        margin: 14px 0 10px 0;
+        margin: 18px 0 12px 0;
         letter-spacing: 0.2px;
     }
-    .linea-dorada {
-        border: 0;
-        height: 2px;
-        background: linear-gradient(90deg, #F4B400 0%, rgba(244,180,0,0.15) 100%);
-        margin: 4px 0 14px 0;
+    .header-historico {
+        background: linear-gradient(90deg, #0B2545 0%, #134074 100%);
+        color: #FFFFFF;
+        padding: 10px 16px;
+        border-radius: 8px 8px 0 0;
+        font-weight: 700;
+        font-size: 14px;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        border-bottom: 3px solid #F4B400;
+        margin-top: 8px;
+    }
+    .header-historico span.badge {
+        background-color: rgba(244, 180, 0, 0.2);
+        color: #FCD34D;
+        padding: 2px 10px;
+        border-radius: 12px;
+        font-size: 12px;
+        font-weight: 600;
+        border: 1px solid rgba(244, 180, 0, 0.45);
+    }
+    .card-hist {
+        background: linear-gradient(180deg, #F0F6FC 0%, #FFFFFF 100%);
+        border: 1px solid #CBD5E1;
+        border-top: 3px solid #0F4C81;
+        border-radius: 8px;
+        padding: 14px 16px;
+        box-shadow: 0 2px 6px rgba(15, 76, 129, 0.06);
+    }
+    .card-hist.destacada {
+        border-top: 3px solid #00897B;
+        background: linear-gradient(180deg, #ECFDF5 0%, #FFFFFF 100%);
+    }
+    .card-hist .lbl {
+        font-size: 12px;
+        font-weight: 600;
+        color: #475569;
+        margin-bottom: 4px;
+        text-transform: uppercase;
+        letter-spacing: 0.3px;
+    }
+    .card-hist .val {
+        font-size: 26px;
+        font-weight: 800;
+        color: #0F172A;
+        line-height: 1.15;
+    }
+    .card-hist .sub {
+        font-size: 12px;
+        font-weight: 600;
+        color: #00897B;
+        margin-top: 4px;
     }
     .tarjeta-kpi-ind {
-        background-color: #EBF3F7;
+        background: linear-gradient(180deg, #F0F6FC 0%, #FFFFFF 100%);
+        border: 1px solid #CBD5E1;
         border-left: 4px solid #0F4C81;
         padding: 14px 16px;
         border-radius: 8px;
+        box-shadow: 0 2px 5px rgba(15, 76, 129, 0.05);
     }
-    .tarjeta-kpi-ind .titulo { font-size: 12px; color: #486581; margin-bottom: 4px; }
-    .tarjeta-kpi-ind .valor { font-size: 24px; font-weight: 700; color: #102A43; }
+    .tarjeta-kpi-ind .titulo {
+        font-size: 12px;
+        font-weight: 600;
+        color: #475569;
+        text-transform: uppercase;
+        margin-bottom: 4px;
+    }
+    .tarjeta-kpi-ind .valor {
+        font-size: 22px;
+        font-weight: 800;
+        color: #0F172A;
+    }
+    .ficha-dato-lbl {
+        font-size: 11px;
+        font-weight: 700;
+        color: #64748B;
+        text-transform: uppercase;
+        letter-spacing: 0.4px;
+        margin-bottom: 2px;
+    }
+    .ficha-dato-val {
+        font-size: 14px;
+        font-weight: 600;
+        color: #0F172A;
+    }
     </style>
     """,
     unsafe_allow_html=True,
@@ -118,7 +197,7 @@ tab_resumen, tab_perfil, tab_actividad, tab_individual = st.tabs(
     [
         "1. Resumen y Conversión (6 gráficos)",
         "2. Perfil Profesional y Talent (10 gráficos)",
-        "3. Uso de Plataforma y Formación (5 gráficos)",
+        "3. Uso de Plataforma y Formación (7 gráficos)",
         "4. Ficha Individual y Registros (2 gráficos + Ficha)",
     ]
 )
@@ -154,58 +233,123 @@ with tab_resumen:
         else 0.0
     )
 
-    st.markdown("##### Consolidado Histórico Total (Toda la data)")
+    # --- BLOQUE 1: PANORAMA HISTÓRICO GLOBAL ---
+    st.markdown(
+        """
+        <div class="header-historico">
+            <span>PANORAMA HISTÓRICO GLOBAL (TODA LA BASE DE DATOS)</span>
+            <span class="badge">Sin filtros aplicados</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
+
     h1, h2, h3, h4, h5 = st.columns(5)
-    with h1.container(border=True):
-        st.metric("Total Postulantes (Histórico)", f"{kpis_hist['total_postulantes']:,}")
-    with h2.container(border=True):
-        st.metric("Cuentas Activas (Histórico)", f"{kpis_hist['usuarios_activos_cuenta']:,}")
-    with h3.container(border=True):
-        st.metric("Con CV Creado (Histórico)", f"{kpis_hist['postulantes_con_cv']:,}", f"{kpis_hist['pct_con_cv']}%")
-    with h4.container(border=True):
-        st.metric("Postulaciones (Histórico)", f"{kpis_hist['total_postulaciones']:,}")
-    with h5.container(border=True):
-        st.metric("Usuarios Pagadores (Histórico)", f"{kpis_hist['usuarios_pagadores']:,}")
-
-    st.markdown(f"##### Métricas del Filtro Activo ({etiqueta_periodo})")
-    c1, c2, c3, c4, c5 = st.columns(5)
-    with c1.container(border=True):
-        st.metric(
-            f"Total Postulantes ({etiqueta_periodo})",
-            f"{kpis['total_postulantes']:,}",
-            f"{pct_hist_postulantes}% del histórico",
+    with h1:
+        st.markdown(
+            f"""
+            <div class="card-hist">
+                <div class="lbl">Total Postulantes</div>
+                <div class="val">{kpis_hist['total_postulantes']:,}</div>
+                <div class="sub" style="color:#475569;">100% universo registrado</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
-    with c2.container(border=True):
-        st.metric("Cuentas Activas", f"{kpis['usuarios_activos_cuenta']:,}")
-    with c3.container(border=True):
-        st.metric("Con CV Creado", f"{kpis['postulantes_con_cv']:,}", f"{kpis['pct_con_cv']}%")
-    with c4.container(border=True):
-        st.metric("Activos (Últimos 7d)", f"{kpis['activos_7d']:,}")
-    with c5.container(border=True):
-        st.metric("Usuarios Pagadores", f"{kpis['usuarios_pagadores']:,}")
+    with h2:
+        st.markdown(
+            f"""
+            <div class="card-hist destacada">
+                <div class="lbl">Activos Reales (30d)</div>
+                <div class="val">{kpis_hist['activos_30d']:,}</div>
+                <div class="sub">↑ {kpis_hist['frecuentes_30d']} frecuentes (≥3d)</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with h3:
+        st.markdown(
+            f"""
+            <div class="card-hist">
+                <div class="lbl">Con CV Creado</div>
+                <div class="val">{kpis_hist['postulantes_con_cv']:,}</div>
+                <div class="sub">↑ {kpis_hist['pct_con_cv']}% del total</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with h4:
+        st.markdown(
+            f"""
+            <div class="card-hist">
+                <div class="lbl">Postulaciones Totales</div>
+                <div class="val">{kpis_hist['total_postulaciones']:,}</div>
+                <div class="sub" style="color:#475569;">Histórico acumulado</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+    with h5:
+        st.markdown(
+            f"""
+            <div class="card-hist">
+                <div class="lbl">Usuarios Pagadores</div>
+                <div class="val">{kpis_hist['usuarios_pagadores']:,}</div>
+                <div class="sub" style="color:#475569;">Conversión monetaria</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
 
-    c6, c7, c8, c9, c10 = st.columns(5)
-    with c6.container(border=True):
-        st.metric("Postulaciones Totales", f"{kpis['total_postulaciones']:,}")
-    with c7.container(border=True):
-        st.metric("Segmento Talent", f"{kpis['talent_invitados']:,}")
-    with c8.container(border=True):
-        st.metric("Eval. Empleabilidad", f"{kpis['total_analisis_empleabilidad']:,}")
-    with c9.container(border=True):
-        st.metric("Promedio Experiencias", kpis["promedio_experiencias"])
-    with c10.container(border=True):
-        st.metric("Promedio Skills", kpis["promedio_skills"])
+    st.markdown('<div style="height: 10px;"></div>', unsafe_allow_html=True)
 
-    st.markdown('<div class="seccion-banner">Crecimiento Temporal y Conversión</div>', unsafe_allow_html=True)
+    # --- BLOQUE 2: DESPLEGABLE INTERACTIVO DEL FILTRO ACTIVO ---
+    with st.expander(
+        f"Métricas detalladas del filtro activo: {etiqueta_periodo} ({kpis['total_postulantes']:,} postulantes — {pct_hist_postulantes}% del histórico)",
+        expanded=False,
+    ):
+        c1, c2, c3, c4, c5 = st.columns(5)
+        with c1.container(border=True):
+            st.metric(
+                f"Postulantes ({etiqueta_periodo})",
+                f"{kpis['total_postulantes']:,}",
+                f"{pct_hist_postulantes}% del histórico",
+            )
+        with c2.container(border=True):
+            st.metric("Activos Reales (30d)", f"{kpis['activos_30d']:,}", f"{kpis['frecuentes_30d']} frecuentes (≥3d)")
+        with c3.container(border=True):
+            st.metric("Dormidos (>30d sin uso)", f"{kpis['dormidos_30d']:,}")
+        with c4.container(border=True):
+            st.metric("Con CV Creado", f"{kpis['postulantes_con_cv']:,}", f"{kpis['pct_con_cv']}%")
+        with c5.container(border=True):
+            st.metric("Usuarios Pagadores", f"{kpis['usuarios_pagadores']:,}")
+
+        c6, c7, c8, c9, c10 = st.columns(5)
+        with c6.container(border=True):
+            st.metric("Postulaciones", f"{kpis['total_postulaciones']:,}")
+        with c7.container(border=True):
+            st.metric("Segmento Talent", f"{kpis['talent_invitados']:,}")
+        with c8.container(border=True):
+            st.metric("Eval. Empleabilidad", f"{kpis['total_analisis_empleabilidad']:,}")
+        with c9.container(border=True):
+            st.metric("Promedio Experiencias", kpis["promedio_experiencias"])
+        with c10.container(border=True):
+            st.metric("Promedio Skills", kpis["promedio_skills"])
+
+    # --- BLOQUE 3: GRÁFICOS PRINCIPALES DE CONVERSIÓN Y CICLO ---
+    st.markdown('<div class="seccion-banner">Ciclo de Vida, Conversión y Crecimiento Temporal</div>', unsafe_allow_html=True)
 
     g1_1, g1_2 = st.columns(2)
     with g1_1.container(border=True):
-        st.plotly_chart(grafico_evolucion_area(agrupar_registros_por_mes(df_t1)), width="stretch")
+        st.plotly_chart(grafico_ciclo_postulante(agrupar_ciclo_postulante(df_t1)), width="stretch")
     with g1_2.container(border=True):
         st.plotly_chart(grafico_embudo_conversion(calcular_embudo_conversion(df_t1)), width="stretch")
 
     g1_3, g1_4 = st.columns(2)
     with g1_3.container(border=True):
+        st.plotly_chart(grafico_evolucion_area(agrupar_registros_por_mes(df_t1)), width="stretch")
+    with g1_4.container(border=True):
         st.plotly_chart(
             grafico_barras_verticales(
                 agrupar_columna_categorica(df_t1, "anio_registro", excluir_valores=("Sin fecha",)).sort_values("anio_registro"),
@@ -215,7 +359,9 @@ with tab_resumen:
             ),
             width="stretch",
         )
-    with g1_4.container(border=True):
+
+    g1_5, g1_6 = st.columns(2)
+    with g1_5.container(border=True):
         st.plotly_chart(
             grafico_dona(
                 agrupar_columna_categorica(df_t1, "tipo_postulante"),
@@ -224,9 +370,7 @@ with tab_resumen:
             ),
             width="stretch",
         )
-
-    g1_5, g1_6 = st.columns(2)
-    with g1_5.container(border=True):
+    with g1_6.container(border=True):
         df_cv_estado = pd.DataFrame(
             {
                 "estado": ["Con CV Creado", "Sin CV"],
@@ -234,14 +378,6 @@ with tab_resumen:
             }
         )
         st.plotly_chart(grafico_dona(df_cv_estado, "estado", "Proporción de Postulantes con CV"), width="stretch")
-    with g1_6.container(border=True):
-        df_act_estado = pd.DataFrame(
-            {
-                "estado": ["Activos (Últimos 7d)", "Sin actividad reciente"],
-                "cantidad": [int(df_t1["activo_7d"].sum()), int((~df_t1["activo_7d"]).sum())],
-            }
-        )
-        st.plotly_chart(grafico_dona(df_act_estado, "estado", "Retención Activa (7 días)"), width="stretch")
 
 # ------------------------------------------------------------------------------
 # PESTAÑA 2: PERFIL PROFESIONAL, EXPERIENCIA Y TALENT (10 GRÁFICOS)
@@ -424,7 +560,7 @@ with tab_perfil:
             )
 
 # ------------------------------------------------------------------------------
-# PESTAÑA 3: USO DE PLATAFORMA Y FORMACIÓN (5 GRÁFICOS)
+# PESTAÑA 3: USO DE PLATAFORMA Y FORMACIÓN (7 GRÁFICOS + DESAFÍO 1)
 # ------------------------------------------------------------------------------
 with tab_actividad:
     with st.container(border=True):
@@ -558,6 +694,36 @@ with tab_actividad:
             width="stretch",
         )
 
+    st.markdown(
+        '<div class="seccion-banner">Desafío 1: Demanda del Mercado vs. Prioridad de Cursos y Habilidades</div>',
+        unsafe_allow_html=True,
+    )
+
+    df_demanda_jobs = calcular_demanda_ofertas_mensual(datos_crudos)
+    df_brecha_sk = calcular_brecha_skills_mercado(datos_crudos, df_postulantes, top_n=10)
+
+    d1_1, d1_2 = st.columns(2)
+    with d1_1.container(border=True):
+        st.plotly_chart(grafico_demanda_ofertas_acumulada(df_demanda_jobs), width="stretch")
+    with d1_2.container(border=True):
+        st.plotly_chart(grafico_brecha_skills(df_brecha_sk), width="stretch")
+
+    if not df_brecha_sk.empty:
+        with st.container(border=True):
+            st.markdown("**Matriz de Priorización de Cursos y Capacitación (Basada en Demanda vs. Cobertura)**")
+            tabla_prio = df_brecha_sk[
+                ["skill_titulo", "demanda_ofertas", "postulantes_con_skill", "pct_cobertura", "prioridad_curso"]
+            ].rename(
+                columns={
+                    "skill_titulo": "Habilidad Demandada",
+                    "demanda_ofertas": "Menciones en Ofertas",
+                    "postulantes_con_skill": "Postulantes que la tienen",
+                    "pct_cobertura": "% Cobertura Universo",
+                    "prioridad_curso": "Prioridad de Curso",
+                }
+            )
+            st.dataframe(tabla_prio, width="stretch", hide_index=True)
+
 # ------------------------------------------------------------------------------
 # PESTAÑA 4: FICHA INDIVIDUAL Y TABLA DE REGISTROS (2 GRÁFICOS + FICHA EJECUTIVA)
 # ------------------------------------------------------------------------------
@@ -605,38 +771,60 @@ with tab_individual:
         sel_etiqueta = st.selectbox("Selecciona un postulante para inspeccionar su perfil:", etiquetas_usuario, key="flt_t4_sel")
         fila = df_t4.iloc[etiquetas_usuario.index(sel_etiqueta)]
 
-        st.markdown("### Información del postulante")
-        st.markdown('<hr class="linea-dorada">', unsafe_allow_html=True)
-        with st.container(border=True):
-            info1, info2, info3, info4, info5 = st.columns(5)
-            info1.markdown(f"**Nombre**\n\n{fila.get('nombre_completo', 'Sin nombre')}")
-            info2.markdown(f"**Correo**\n\n{fila.get('email', 'Sin dato')}")
-            info3.markdown(f"**Fecha de registro**\n\n{fila.get('fecha_registro_str', 'Sin fecha')}")
-            info4.markdown(f"**Tipo de postulante**\n\n{fila.get('tipo_postulante', 'No especificado')}")
-            info5.markdown(f"**Carrera**\n\n{fila.get('carrera', 'No especificada')}")
+        st.markdown('<div class="seccion-banner">Ficha Ejecutiva del Postulante</div>', unsafe_allow_html=True)
 
-        st.markdown("### Resumen del postulante")
-        st.markdown('<hr class="linea-dorada">', unsafe_allow_html=True)
-        r1, r2, r3, r4 = st.columns(4)
+        with st.container(border=True):
+            info1, info2, info3, info4, info5, info6 = st.columns([1.4, 1.5, 1.0, 1.1, 1.3, 1.3])
+            info1.markdown(
+                f'<div class="ficha-dato-lbl">Nombre</div><div class="ficha-dato-val">{fila.get("nombre_completo", "Sin nombre")}</div>',
+                unsafe_allow_html=True,
+            )
+            info2.markdown(
+                f'<div class="ficha-dato-lbl">Correo</div><div class="ficha-dato-val">{fila.get("email", "Sin dato")}</div>',
+                unsafe_allow_html=True,
+            )
+            info3.markdown(
+                f'<div class="ficha-dato-lbl">Registro</div><div class="ficha-dato-val">{fila.get("fecha_registro_str", "Sin fecha")}</div>',
+                unsafe_allow_html=True,
+            )
+            info4.markdown(
+                f'<div class="ficha-dato-lbl">Origen</div><div class="ficha-dato-val">{fila.get("tipo_postulante", "No especificado")}</div>',
+                unsafe_allow_html=True,
+            )
+            info5.markdown(
+                f'<div class="ficha-dato-lbl">Carrera</div><div class="ficha-dato-val">{fila.get("carrera", "No especificada")}</div>',
+                unsafe_allow_html=True,
+            )
+            info6.markdown(
+                f'<div class="ficha-dato-lbl">Etapa de Ciclo</div><div class="ficha-dato-val">{fila.get("etapa_ciclo", "Sin dato")}</div>',
+                unsafe_allow_html=True,
+            )
+
+        st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
+
+        r1, r2, r3, r4, r5 = st.columns(5)
         r1.markdown(
             f'<div class="tarjeta-kpi-ind"><div class="titulo">Perfil completado</div><div class="valor">{int(fila.get("pct_perfil_completado", 0))}%</div></div>',
             unsafe_allow_html=True,
         )
         r2.markdown(
-            f'<div class="tarjeta-kpi-ind"><div class="titulo">Postulaciones</div><div class="valor">{int(fila.get("total_postulaciones", 0))}</div></div>',
+            f'<div class="tarjeta-kpi-ind"><div class="titulo">Días activos</div><div class="valor">{int(fila.get("dias_distintos_actividad", 0))} d</div></div>',
             unsafe_allow_html=True,
         )
         r3.markdown(
-            f'<div class="tarjeta-kpi-ind"><div class="titulo">Empleabilidad</div><div class="valor">{fila.get("estado_empleabilidad", "No evaluado")}</div></div>',
+            f'<div class="tarjeta-kpi-ind"><div class="titulo">Postulaciones</div><div class="valor">{int(fila.get("total_postulaciones", 0))}</div></div>',
             unsafe_allow_html=True,
         )
         r4.markdown(
+            f'<div class="tarjeta-kpi-ind"><div class="titulo">Empleabilidad</div><div class="valor">{fila.get("estado_empleabilidad", "No evaluado")}</div></div>',
+            unsafe_allow_html=True,
+        )
+        r5.markdown(
             f'<div class="tarjeta-kpi-ind"><div class="titulo">Créditos disponibles</div><div class="valor">{int(fila.get("creditos_disponibles", 0))}</div></div>',
             unsafe_allow_html=True,
         )
 
-        st.markdown("### Perfil profesional y gráficos individuales")
-        st.markdown('<hr class="linea-dorada">', unsafe_allow_html=True)
+        st.markdown('<div style="height: 10px;"></div>', unsafe_allow_html=True)
 
         p1, p2 = st.columns(2)
         with p1.container(border=True):
@@ -654,25 +842,30 @@ with tab_individual:
         with gi_2.container(border=True):
             st.plotly_chart(grafico_actividad_individual(fila), width="stretch")
 
-        st.markdown(f"### Listado General Filtrado ({len(df_t4):,} registros)")
-        st.markdown('<hr class="linea-dorada">', unsafe_allow_html=True)
-        columnas_vista = [
-            "nombre_completo",
-            "email",
-            "fecha_registro_str",
-            "tipo_postulante",
-            "area_profesional",
-            "carrera",
-            "ubicacion",
-            "disponibilidad",
-            "modalidad_trabajo",
-            "pct_perfil_completado",
-            "total_experiencias",
-            "total_practicas",
-            "total_skills",
-            "total_postulaciones",
-            "creditos_disponibles",
-            "es_pagador",
-        ]
-        columnas_existentes = [c for c in columnas_vista if c in df_t4.columns]
-        st.dataframe(df_t4[columnas_existentes], width="stretch")
+        st.markdown(
+            f'<div class="seccion-banner">Base de Datos de Postulantes Filtrados ({len(df_t4):,} registros)</div>',
+            unsafe_allow_html=True,
+        )
+        with st.container(border=True):
+            columnas_vista = [
+                "nombre_completo",
+                "email",
+                "fecha_registro_str",
+                "etapa_ciclo",
+                "dias_distintos_actividad",
+                "tipo_postulante",
+                "area_profesional",
+                "carrera",
+                "ubicacion",
+                "disponibilidad",
+                "modalidad_trabajo",
+                "pct_perfil_completado",
+                "total_experiencias",
+                "total_practicas",
+                "total_skills",
+                "total_postulaciones",
+                "creditos_disponibles",
+                "es_pagador",
+            ]
+            columnas_existentes = [c for c in columnas_vista if c in df_t4.columns]
+            st.dataframe(df_t4[columnas_existentes], width="stretch", hide_index=True)
