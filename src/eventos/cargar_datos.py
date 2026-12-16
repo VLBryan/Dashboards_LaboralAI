@@ -17,6 +17,16 @@ CAMPOS_USERS = [
     "_id", "email", "createdAt", "profession",
 ]
 
+# Mapa de aliases para normalizar entityType (hallazgo del EDA)
+ALIASES_ENTIDAD = {
+    'unt': 'Universidad Nacional de Trujillo',
+    'universidad nacional de trujillo': 'Universidad Nacional de Trujillo',
+    'unsa': 'Universidad Nacional de San Agustín',
+    'universidad nacional de san agustín': 'Universidad Nacional de San Agustín',
+    'laboral ai': 'Laboral.AI',
+    'laboral.ai': 'Laboral.AI',
+}
+
 def normalizar_correo(serie):
     return serie.astype("string").str.strip().str.lower().replace("", pd.NA)
 
@@ -55,6 +65,13 @@ def derivar_categoria(titulo):
     if "seminario" in t or "webinar" in t: return "Seminario / Webinar"
     if "despega" in t or "hub" in t: return "Evento de Innovación"
     return "No informado"
+
+def normalizar_entidad(valor):
+    """Normaliza entityType usando el mapa de aliases"""
+    if pd.isna(valor):
+        return "No informado"
+    valor_lower = str(valor).lower().strip()
+    return ALIASES_ENTIDAD.get(valor_lower, str(valor).strip())
 
 @st.cache_data(ttl=600, show_spinner="Cargando eventos desde MongoDB...")
 def cargar_eventos(db_name: str = DB_NAME, mongo_uri: str = MONGO_URI):
@@ -116,15 +133,12 @@ def cargar_eventos(db_name: str = DB_NAME, mongo_uri: str = MONGO_URI):
     for columna in ["spots", "price", "certificatePrice"]:
         df_events[columna] = pd.to_numeric(df_events[columna], errors="coerce")
 
-    # --- INYECCIÓN DE LÓGICA DEL EDA ---
-    # Si 'category' está vacío, lo derivamos del título de forma segura
-    df_events["category"] = df_events.apply(
-        lambda row: derivar_categoria(row["title"]) 
-        if pd.isna(row["category"]) or str(row["category"]).strip() in ["", "nan", "None"] 
-        else row["category"],
+    # --- LÓGICA DE CATEGORÍA DERIVADA DEL TÍTULO (EDA confirmó que category viene vacío) ---
+    df_events["categoria_dashboard"] = df_events.apply(
+        lambda row: row["category"] if pd.notna(row["category"]) and str(row["category"]).strip() not in ["", "nan", "None"]
+        else derivar_categoria(row["title"]),
         axis=1
     )
-    df_events["categoria_dashboard"] = df_events["category"].fillna("No informado")
     df_events["tipo_evento_dashboard"] = df_events["type"].fillna("No informado")
     df_events["empresa_dashboard"] = df_events["companyName"].fillna("No informado")
     df_events["registro_dashboard"] = df_events["registrationType"].fillna("No informado")
@@ -137,6 +151,10 @@ def cargar_eventos(db_name: str = DB_NAME, mongo_uri: str = MONGO_URI):
     for columna in ["entityType", "entityRole", "discoveryInterest"]:
         df_guests[columna] = normalizar_texto(df_guests[columna])
         df_guests[f"{columna}_dashboard"] = df_guests[columna].fillna("No informado")
+
+    # --- NORMALIZACIÓN DE entityType CON ALIASES (EDA confirmó duplicados) ---
+    df_guests["entityType_normalizada"] = df_guests["entityType"].apply(normalizar_entidad)
+    df_guests["entityType_dashboard"] = df_guests["entityType_normalizada"]
 
     df_users["email_key"] = normalizar_correo(df_users["email"])
     df_users["createdAt"] = normalizar_fecha(df_users["createdAt"])
@@ -184,7 +202,6 @@ def cargar_eventos(db_name: str = DB_NAME, mongo_uri: str = MONGO_URI):
         "tipo_evento_dashboard", "empresa_dashboard", "registro_dashboard",
     ]
     
-    # El merge left preserva todas las columnas de df_inscripciones, incluyendo entityType_dashboard
     df_inscripciones = df_inscripciones.merge(
         df_events[campos_evento_para_cruce], on="event_id", how="left",
         validate="many_to_one", indicator=True
