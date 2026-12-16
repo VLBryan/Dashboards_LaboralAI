@@ -60,7 +60,7 @@ def build_postulantes(
 
         usuarios_base = safe_merge(usuarios, cvs, left_on="_id", right_on="user", how="left")
 
-        # 3. Colecciones de perfil, actividad, métricas y ficha individual (15 colecciones)
+        # 3. Colecciones de perfil, actividad, métricas, ficha individual y Desafío 1
         work_exp = get_collection_df(client, db_name=db_name, coll_name="workexperiences")
         educations = get_collection_df(client, db_name=db_name, coll_name="educations")
         skills = get_collection_df(client, db_name=db_name, coll_name="skills")
@@ -74,6 +74,19 @@ def build_postulantes(
         applications = get_collection_df(client, db_name=db_name, coll_name="applications")
         payments = get_collection_df(client, db_name=db_name, coll_name="payments")
         profiles = get_collection_df(client, db_name=db_name, coll_name="candidate_profiles")
+        saved_jobs = get_collection_df(client, db_name=db_name, coll_name="savedjobs")
+        credit_ops = get_collection_df(client, db_name=db_name, coll_name="creditoperations")
+        ai_messages = get_collection_df(client, db_name=db_name, coll_name="aimessages")
+
+        # Colecciones para Desafío 1 (Demanda de mercado vs. prioridad de cursos)
+        jobs_df = get_collection_df(
+            client,
+            db_name=db_name,
+            coll_name="jobs",
+            projection={"title": 1, "department": 1, "modality": 1, "status": 1, "createdAt": 1},
+        )
+        jobs_puente = get_collection_df(client, db_name=db_name, coll_name="jobs_puestos_requisitos")
+        jobs_reqs = get_collection_df(client, db_name=db_name, coll_name="jobs_requisitos")
 
     return {
         "usuarios_base": usuarios_base,
@@ -90,6 +103,12 @@ def build_postulantes(
         "applications": applications,
         "payments": payments,
         "candidate_profiles": profiles,
+        "savedjobs": saved_jobs,
+        "creditoperations": credit_ops,
+        "aimessages": ai_messages,
+        "jobs": jobs_df,
+        "jobs_puestos_requisitos": jobs_puente,
+        "jobs_requisitos": jobs_reqs,
     }
 
 

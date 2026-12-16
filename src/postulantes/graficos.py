@@ -104,6 +104,33 @@ def grafico_embudo_conversion(df_embudo: pd.DataFrame) -> go.Figure:
     )
     return _estilizar_figura(fig, "Embudo de Conversión y Retención de Usuarios", alto=400, margen_der=110)
 
+
+def grafico_ciclo_postulante(df_ciclo: pd.DataFrame) -> go.Figure:
+    """Gráfico de barras horizontales ordenado para las 4 etapas del Ciclo del Postulante."""
+    if df_ciclo.empty or "etapa_ciclo" not in df_ciclo.columns:
+        return go.Figure()
+
+    total = max(int(df_ciclo["cantidad"].sum()), 1)
+    df = df_ciclo.copy()
+    df["texto"] = df["cantidad"].apply(lambda c: f"<b>{c:,}</b> ({(c / total) * 100:.1f}%)")
+    colores = ["#94A3B8", "#F59E0B", "#039BE5", "#00897B"]
+
+    fig = go.Figure(
+        go.Bar(
+            y=df["etapa_ciclo"],
+            x=df["cantidad"],
+            orientation="h",
+            text=df["texto"],
+            textposition="outside",
+            cliponaxis=False,
+            marker=dict(color=colores[: len(df)]),
+            hovertemplate="<b>%{y}</b><br>Postulantes: <b>%{x:,}</b><extra></extra>",
+        )
+    )
+    fig.update_yaxes(autorange="reversed")
+    return _estilizar_figura(fig, "Ciclo de Vida del Postulante (Actividad Real Multi-Colección)", alto=350, margen_der=95)
+
+
 def grafico_dona(df_grupo: pd.DataFrame, col_cat: str, titulo: str, alto: int = 350) -> go.Figure:
     """Gráfico de dona moderno con etiquetas limpias."""
     if df_grupo.empty or col_cat not in df_grupo.columns:
@@ -174,6 +201,7 @@ def grafico_barras_verticales(
         labels={col_cat: "", "cantidad": "Postulantes"},
     )
     fig.update_traces(textposition="outside", cliponaxis=False)
+    fig.update_layout(xaxis_type="category")
     return _estilizar_figura(fig, titulo, alto=alto, margen_der=25)
 
 
@@ -257,3 +285,92 @@ def grafico_actividad_individual(fila: pd.Series) -> go.Figure:
         etiqueta_x="Cantidad",
         alto=330,
     )
+
+
+def grafico_demanda_ofertas_acumulada(df_demanda: pd.DataFrame) -> go.Figure:
+    """Gráfico combinado de barras (demanda mensual) y línea (demanda acumulada) de ofertas laborales."""
+    if df_demanda.empty:
+        return go.Figure()
+
+    max_mes = max(float(df_demanda["ofertas_mes"].max()), 1.0)
+    max_acum = max(float(df_demanda["ofertas_acumuladas"].max()), 1.0)
+
+    fig = go.Figure()
+    fig.add_trace(
+        go.Bar(
+            x=df_demanda["mes"],
+            y=df_demanda["ofertas_mes"],
+            name="Ofertas del mes",
+            text=df_demanda["ofertas_mes"],
+            textposition="outside",
+            cliponaxis=False,
+            marker=dict(color="#039BE5"),
+        )
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=df_demanda["mes"],
+            y=df_demanda["ofertas_acumuladas"],
+            name="Acumulado histórico",
+            mode="lines+markers+text",
+            text=df_demanda["ofertas_acumuladas"],
+            textposition="top center",
+            cliponaxis=False,
+            yaxis="y2",
+            line=dict(color="#F4B400", width=3),
+            marker=dict(size=8, color="#0F4C81"),
+        )
+    )
+    fig = _estilizar_figura(fig, "Demanda Mensual y Acumulada de Ofertas Laborales", alto=400, margen_der=55)
+    fig.update_layout(
+        xaxis_type="category",
+        margin=dict(t=55, b=65, l=16, r=55),
+        yaxis=dict(
+            title="Ofertas mensuales",
+            range=[0, max_mes * 1.18],
+            showgrid=True,
+            gridcolor="rgba(16, 42, 67, 0.08)",
+            zeroline=False,
+        ),
+        yaxis2=dict(
+            title="Acumulado",
+            range=[0, max_acum * 1.18],
+            overlaying="y",
+            side="right",
+            showgrid=False,
+            zeroline=False,
+        ),
+        legend=dict(
+            orientation="h",
+            y=-0.22,
+            x=0.5,
+            xanchor="center",
+            yanchor="top",
+        ),
+    )
+    return fig
+
+
+def grafico_brecha_skills(df_brecha: pd.DataFrame) -> go.Figure:
+    """Barras horizontales de las Hard Skills más demandadas indicando cobertura en postulantes."""
+    if df_brecha.empty:
+        return go.Figure()
+
+    df_ord = df_brecha.sort_values("demanda_ofertas", ascending=True)
+    etiquetas = [
+        f"<b>{dem}</b> ofertas (Cobertura: {cov}%)"
+        for dem, cov in zip(df_ord["demanda_ofertas"], df_ord["pct_cobertura"])
+    ]
+    fig = go.Figure(
+        go.Bar(
+            y=df_ord["skill_titulo"],
+            x=df_ord["demanda_ofertas"],
+            orientation="h",
+            text=etiquetas,
+            textposition="outside",
+            cliponaxis=False,
+            marker=dict(color="#0F4C81"),
+            hovertemplate="<b>%{y}</b><br>Demanda en ofertas: <b>%{x}</b><extra></extra>",
+        )
+    )
+    return _estilizar_figura(fig, "Top Hard Skills Demandadas vs. Cobertura en Postulantes", alto=380, margen_der=165)
