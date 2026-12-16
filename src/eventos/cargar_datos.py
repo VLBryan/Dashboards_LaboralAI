@@ -1,9 +1,7 @@
 import pandas as pd
 import streamlit as st
 from pymongo import MongoClient
-
 from config import DB_NAME, MONGO_URI
-
 
 CAMPOS_EVENTS = [
     "_id", "title", "date", "createdAt", "publishedAt", "isActive",
@@ -11,31 +9,25 @@ CAMPOS_EVENTS = [
     "hasCertificate", "category", "type", "companyId", "companyName",
     "registrationType", "certificatePrice",
 ]
-
 CAMPOS_GUESTS = [
     "_id", "event", "userEmail", "status", "registrationDate",
     "isCertificatePaid", "entityType", "entityRole", "discoveryInterest",
 ]
-
 CAMPOS_USERS = [
     "_id", "email", "createdAt", "profession",
 ]
 
-
 def normalizar_correo(serie):
     return serie.astype("string").str.strip().str.lower().replace("", pd.NA)
 
-
 def normalizar_id(serie):
     return serie.astype("string").str.strip().replace("", pd.NA)
-
 
 def normalizar_texto(serie, mayusculas=False):
     resultado = serie.astype("string").str.strip().replace("", pd.NA)
     if mayusculas:
         resultado = resultado.str.upper()
     return resultado
-
 
 def normalizar_booleano(serie):
     texto = serie.astype("string").str.strip().str.lower()
@@ -44,18 +36,25 @@ def normalizar_booleano(serie):
         "yes": True, "no": False, "si": True, "sí": True,
     }).astype("boolean")
 
-
 def normalizar_fecha(serie):
     return pd.to_datetime(serie, errors="coerce", utc=True)
-
 
 def preparar_columnas(df, campos):
     return df.reindex(columns=campos)
 
-
 def proyeccion(campos):
     return {campo: 1 for campo in campos}
 
+def derivar_categoria(titulo):
+    """Deriva la categoría del título si el campo original viene vacío (Hallazgo del EDA)"""
+    if pd.isna(titulo):
+        return "No informado"
+    t = str(titulo).lower()
+    if "feria" in t: return "Feria Laboral"
+    if "taller" in t or "workshop" in t: return "Taller / Workshop"
+    if "seminario" in t or "webinar" in t: return "Seminario / Webinar"
+    if "despega" in t or "hub" in t: return "Evento de Innovación"
+    return "No informado"
 
 @st.cache_data(ttl=600, show_spinner="Cargando eventos desde MongoDB...")
 def cargar_eventos(db_name: str = DB_NAME, mongo_uri: str = MONGO_URI):
@@ -113,9 +112,18 @@ def cargar_eventos(db_name: str = DB_NAME, mongo_uri: str = MONGO_URI):
 
     for columna in ["isActive", "isFree", "hasCertificate"]:
         df_events[columna] = normalizar_booleano(df_events[columna])
+
     for columna in ["spots", "price", "certificatePrice"]:
         df_events[columna] = pd.to_numeric(df_events[columna], errors="coerce")
 
+    # --- INYECCIÓN DE LÓGICA DEL EDA ---
+    # Si 'category' está vacío, lo derivamos del título de forma segura
+    df_events["category"] = df_events.apply(
+        lambda row: derivar_categoria(row["title"]) 
+        if pd.isna(row["category"]) or str(row["category"]).strip() in ["", "nan", "None"] 
+        else row["category"],
+        axis=1
+    )
     df_events["categoria_dashboard"] = df_events["category"].fillna("No informado")
     df_events["tipo_evento_dashboard"] = df_events["type"].fillna("No informado")
     df_events["empresa_dashboard"] = df_events["companyName"].fillna("No informado")
@@ -175,6 +183,8 @@ def cargar_eventos(db_name: str = DB_NAME, mongo_uri: str = MONGO_URI):
         "isFree", "hasCertificate", "price", "categoria_dashboard",
         "tipo_evento_dashboard", "empresa_dashboard", "registro_dashboard",
     ]
+    
+    # El merge left preserva todas las columnas de df_inscripciones, incluyendo entityType_dashboard
     df_inscripciones = df_inscripciones.merge(
         df_events[campos_evento_para_cruce], on="event_id", how="left",
         validate="many_to_one", indicator=True
