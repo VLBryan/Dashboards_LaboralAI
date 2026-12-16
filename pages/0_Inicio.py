@@ -6,7 +6,7 @@ import streamlit as st
 
 from cache import obtener_actualizacion_memoria
 from src.empresas import actualizar_cache_empresas
-from src.eventos import actualizar_cache_eventos
+from src.eventos import cargar_eventos
 from src.postulantes import actualizar_cache_postulantes
 
 st.title("📊 Dashboards Laboral.AI")
@@ -35,7 +35,7 @@ MODULOS = [
         "titulo": "🎟️ Eventos",
         "descripcion": "Módulo en `src/eventos/` y vista en `pages/3_Eventos.py`.",
         "page_path": "pages/3_Eventos.py",
-        "actualizar_fn": actualizar_cache_eventos,
+        "actualizar_fn": cargar_eventos,
     },
 ]
 
