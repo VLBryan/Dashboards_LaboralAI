@@ -17,12 +17,12 @@ def kpis_certificados(df_events, df_inscripciones):
     pagados = df_inscripciones[df_inscripciones["certificado_pagado"].fillna(False)].copy() if not df_inscripciones.empty else pd.DataFrame()
     sin_precio_valido = int(pagados["importe_certificado_estimado"].isna().sum()) if not pagados.empty else 0
     importe_total = pagados["importe_certificado_estimado"].sum(min_count=1) if not pagados.empty else np.nan
-    
+
     if pd.isna(importe_total):
         importe_mostrado = "0,00" if pagados.empty else "No disponible"
     else:
         importe_mostrado = f"{importe_total:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-        
+
     return {
         "eventos_con_certificado": eventos_con_certificado,
         "certificados_pagados": int(pagados["eventguest_id"].nunique()) if not pagados.empty else 0,
@@ -70,17 +70,25 @@ def eventos_por_modalidad(df_events):
         return pd.DataFrame(columns=["Modalidad", "Eventos"])
     return df_events["modality"].fillna("No informado").value_counts().rename_axis("Modalidad").reset_index(name="Eventos")
 
+def eventos_por_categoria(df_events):
+    """Dona de EVENTOS por categoría (muestra las 5 categorías reales derivadas del título)."""
+    if df_events.empty:
+        return pd.DataFrame(columns=["Categoria", "Eventos"])
+    col = "categoria_dashboard" if "categoria_dashboard" in df_events.columns else "category"
+    return (df_events[col].fillna("No informado").value_counts()
+            .rename_axis("Categoria").reset_index(name="Eventos"))
+
 def inscripciones_por_categoria(df_inscripciones):
     if df_inscripciones.empty:
         return pd.DataFrame(columns=["category", "Inscripciones"])
-    
+
     # Usar categoria_dashboard (derivada del título) en lugar de category (que viene vacío)
     col_grupo = "categoria_dashboard" if "categoria_dashboard" in df_inscripciones.columns else "category"
     validos = df_inscripciones[df_inscripciones[col_grupo].notna() & (df_inscripciones[col_grupo] != "No informado")].copy()
-    
+
     if validos.empty:
         return pd.DataFrame(columns=["category", "Inscripciones"])
-        
+
     # Renombrar a 'category' para mantener compatibilidad con graficos.py
     return validos.groupby(col_grupo)["eventguest_id"].nunique().reset_index(name="Inscripciones").rename(columns={col_grupo: "category"}).sort_values("Inscripciones", ascending=False)
 
@@ -97,13 +105,13 @@ def inscripciones_por_empresa(df_inscripciones):
     if df_inscripciones.empty:
         return pd.DataFrame(columns=["Empresa", "Inscripciones"])
     validos = df_inscripciones.copy()
-    
+
     # PRIORIDAD: entityType_dashboard (normalizada con aliases) en lugar de companyName
     col_entidad = "entityType_dashboard" if "entityType_dashboard" in validos.columns else "companyName"
-    
+
     validos["Empresa"] = validos[col_entidad].fillna(validos["companyName"]).fillna(validos["companyId"]).fillna("No informado")
     validos["Empresa"] = validos["Empresa"].astype(str).replace({"nan": "No informado", "None": "No informado", "": "No informado"})
-    
+
     return validos.groupby("Empresa")["eventguest_id"].nunique().reset_index(name="Inscripciones").sort_values("Inscripciones", ascending=False)
 
 def certificados_por_evento(df_inscripciones):
@@ -126,15 +134,15 @@ def detalle_eventos(df_events, df_inscripciones):
             asistencias=("status", lambda s: int(s.eq("ATTENDED").sum())),
             certificados=("certificado_pagado", "sum"),
         ).reset_index()
-        
+
     tabla = df_events[[
         "event_id", "title", "date", "modality", "category", "type",
         "companyName", "registrationType", "hasCertificate", "certificatePrice",
     ]].merge(conteos, on="event_id", how="left", validate="one_to_one")
-    
+
     for columna in ["inscripciones", "participantes", "asistencias", "certificados"]:
         tabla[columna] = tabla[columna].fillna(0).astype(int)
-        
+
     tabla["Fecha"] = pd.to_datetime(tabla["date"], errors="coerce", utc=True).dt.strftime("%Y-%m-%d")
     return tabla
 
@@ -142,14 +150,14 @@ def participantes_creacion_cuenta(df_inscripciones, df_events):
     datos = df_inscripciones[df_inscripciones["email_key"].notna()].copy()
     if datos.empty:
         return pd.DataFrame()
-        
+
     fechas_eventos = df_events[["event_id", "date"]].drop_duplicates("event_id").rename(columns={"date": "fecha_evento"})
     base = datos.merge(fechas_eventos, on="event_id", how="left", validate="many_to_one")
-    
+
     base["registrationDate"] = pd.to_datetime(base["registrationDate"], errors="coerce", utc=True)
     base["fecha_evento"] = pd.to_datetime(base["fecha_evento"], errors="coerce", utc=True)
     base["fecha_cuenta"] = pd.to_datetime(base["fecha_creacion_usuario"], errors="coerce", utc=True)
-    
+
     base = base.sort_values(["registrationDate", "fecha_evento"], kind="stable", na_position="last").drop_duplicates(subset="email_key", keep="first").copy()
     base["dia_evento"] = base["fecha_evento"].dt.normalize()
     base["dia_cuenta"] = base["fecha_cuenta"].dt.normalize()
@@ -172,8 +180,8 @@ def participantes_relacion_laboralai(df_inscripciones):
     datos = df_inscripciones[df_inscripciones["email_key"].notna()].copy()
     if datos.empty:
         return pd.Series(dtype=int)
-        
+
     datos["registrationDate"] = pd.to_datetime(datos["registrationDate"], errors="coerce", utc=True)
     datos = datos.sort_values("registrationDate", na_position="first", kind="stable").drop_duplicates(subset="email_key", keep="last").copy()
-    
+
     return datos["tipo_usuario"].fillna("No determinado").replace({"Sin cuenta identificada": "Sin cuenta registrada identificada"}).value_counts()
