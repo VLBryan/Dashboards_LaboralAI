@@ -1,6 +1,4 @@
 import plotly.express as px
-
-
 COLOR_INSCRIPCIONES = "#173F6D"
 COLOR_EVOLUCION = "#8CC04B"
 COLOR_ESTADOS = "#624C8E"
@@ -8,10 +6,9 @@ COLOR_MODALIDAD = "#6DB3BB"
 COLOR_CATEGORIAS = "#F1921A"
 COLOR_TIPOS = "#173F6D"
 COLOR_EMPRESAS = "#6DB3BB"
-COLOR_CREACION_CUENTAS = "#F8C64B"
+COLOR_CREACION_CUENTAS = "#B45309"  # ✅ Cambiado de #F8C64B a ámbar oscuro legible
 COLOR_RELACION_USUARIOS = "#CF4786"
 COLOR_CERTIFICADOS = "#12365B"
-
 
 def tonos_grafico(color, cantidad):
     if cantidad <= 0:
@@ -29,14 +26,12 @@ def tonos_grafico(color, cantidad):
         resultado.append(f"rgb({r},{g},{b})")
     return resultado
 
-
 def color_transparente(color, opacidad=0.18):
     color = color.lstrip("#")
     r = int(color[0:2], 16)
     g = int(color[2:4], 16)
     b = int(color[4:6], 16)
     return f"rgba({r},{g},{b},{opacidad})"
-
 
 def inscripciones_por_evento(fig_df, etiquetas, color=COLOR_INSCRIPCIONES):
     if fig_df.empty:
@@ -47,12 +42,11 @@ def inscripciones_por_evento(fig_df, etiquetas, color=COLOR_INSCRIPCIONES):
     fig = px.bar(ranking, x="Inscripciones", y="_evento_id", orientation="h", text="Inscripciones",
                  custom_data=["Evento"], color_discrete_sequence=[color])
     fig.update_traces(marker_color=tonos_grafico(color, len(ranking)),
-                      hovertemplate="%{customdata[0]}<br>Inscripciones: %{x}<extra></extra>")
+                      hovertemplate="%{customdata[0]} <br>Inscripciones: %{x}<extra></extra>")
     fig.update_yaxes(title=None, tickmode="array", tickvals=ranking["_evento_id"].tolist(),
                      ticktext=ranking["Evento"].tolist(), categoryorder="total ascending")
     fig.update_layout(height=370)
     return fig
-
 
 def evolucion_inscripciones(fig_df, color=COLOR_EVOLUCION):
     if fig_df.empty:
@@ -63,7 +57,6 @@ def evolucion_inscripciones(fig_df, color=COLOR_EVOLUCION):
     fig.update_layout(showlegend=False, height=370)
     return fig
 
-
 def estados_inscripcion(fig_df, color=COLOR_ESTADOS):
     if fig_df.empty:
         return None
@@ -71,7 +64,6 @@ def estados_inscripcion(fig_df, color=COLOR_ESTADOS):
     fig.update_traces(marker_color=tonos_grafico(color, len(fig_df)))
     fig.update_layout(showlegend=False)
     return fig
-
 
 def eventos_por_modalidad(fig_df, color=COLOR_MODALIDAD):
     if fig_df.empty:
@@ -81,7 +73,6 @@ def eventos_por_modalidad(fig_df, color=COLOR_MODALIDAD):
     fig.update_traces(marker=dict(colors=colores))
     return fig
 
-
 def inscripciones_por_categoria(fig_df, color=COLOR_CATEGORIAS):
     if fig_df.empty:
         return None
@@ -90,14 +81,12 @@ def inscripciones_por_categoria(fig_df, color=COLOR_CATEGORIAS):
     fig.update_yaxes(title=None, categoryorder="total ascending")
     return fig
 
-
 def eventos_por_tipo(fig_df, color=COLOR_TIPOS):
     if fig_df.empty:
         return None
     fig = px.bar(fig_df, x="Tipo", y="Eventos", color_discrete_sequence=[color])
     fig.update_traces(marker_color=tonos_grafico(color, len(fig_df)))
     return fig
-
 
 def inscripciones_por_empresa(fig_df, color=COLOR_EMPRESAS):
     if fig_df.empty:
@@ -107,7 +96,6 @@ def inscripciones_por_empresa(fig_df, color=COLOR_EMPRESAS):
     fig.update_yaxes(categoryorder="total ascending")
     return fig
 
-
 def creacion_cuentas(fig_df, color=COLOR_CREACION_CUENTAS):
     if fig_df.empty:
         return None
@@ -115,7 +103,7 @@ def creacion_cuentas(fig_df, color=COLOR_CREACION_CUENTAS):
                       "Sin cuenta identificada", "Sin fecha suficiente"]
     conteo = fig_df["momento_cuenta"].value_counts().reindex(orden_momentos, fill_value=0)
     categorias_visibles = ["Antes del evento", "El mismo día del evento", "Después del evento"] + \
-        [c for c in orden_momentos[3:] if conteo[c] > 0]
+                          [c for c in orden_momentos[3:] if conteo[c] > 0]
     tabla = conteo.reindex(categorias_visibles).rename_axis("Momento").reset_index(name="Participantes")
     colores = tonos_grafico(color, len(tabla))
     fig = px.bar(tabla, x="Participantes", y="Momento", orientation="h", text="Participantes",
@@ -128,7 +116,6 @@ def creacion_cuentas(fig_df, color=COLOR_CREACION_CUENTAS):
                       margin=dict(l=15, r=35, t=20, b=35))
     return fig
 
-
 def relacion_laboralai(fig_series, color=COLOR_RELACION_USUARIOS):
     if fig_series is None or (hasattr(fig_series, "empty") and fig_series.empty):
         return None
@@ -138,7 +125,6 @@ def relacion_laboralai(fig_series, color=COLOR_RELACION_USUARIOS):
     fig.update_traces(marker=dict(colors=colores))
     fig.update_layout(height=350)
     return fig
-
 
 def certificados_por_evento(fig_df, etiquetas, color=COLOR_CERTIFICADOS):
     if fig_df.empty:
