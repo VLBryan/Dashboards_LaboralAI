@@ -1,4 +1,5 @@
 import plotly.express as px
+
 COLOR_INSCRIPCIONES = "#173F6D"
 COLOR_EVOLUCION = "#8CC04B"
 COLOR_ESTADOS = "#624C8E"
@@ -6,7 +7,7 @@ COLOR_MODALIDAD = "#6DB3BB"
 COLOR_CATEGORIAS = "#F1921A"
 COLOR_TIPOS = "#173F6D"
 COLOR_EMPRESAS = "#6DB3BB"
-COLOR_CREACION_CUENTAS = "#B45309"  # ✅ Cambiado de #F8C64B a ámbar oscuro legible
+COLOR_CREACION_CUENTAS = "#B45309"  # ámbar oscuro legible
 COLOR_RELACION_USUARIOS = "#CF4786"
 COLOR_CERTIFICADOS = "#12365B"
 
@@ -73,6 +74,15 @@ def eventos_por_modalidad(fig_df, color=COLOR_MODALIDAD):
     fig.update_traces(marker=dict(colors=colores))
     return fig
 
+def eventos_por_categoria(fig_df, color=COLOR_CATEGORIAS):
+    """Dona de EVENTOS por categoría (muestra las 5 categorías reales, no solo las 2 con inscritos)."""
+    if fig_df.empty:
+        return None
+    colores = tonos_grafico(color, len(fig_df))
+    fig = px.pie(fig_df, names="Categoria", values="Eventos", hole=0.58, color_discrete_sequence=colores)
+    fig.update_traces(marker=dict(colors=colores), textinfo="label+value", textposition="inside")
+    return fig
+
 def inscripciones_por_categoria(fig_df, color=COLOR_CATEGORIAS):
     if fig_df.empty:
         return None
@@ -109,10 +119,14 @@ def creacion_cuentas(fig_df, color=COLOR_CREACION_CUENTAS):
     fig = px.bar(tabla, x="Participantes", y="Momento", orientation="h", text="Participantes",
                  color_discrete_sequence=[color])
     fig.update_traces(marker_color=colores, textposition="outside", cliponaxis=False,
+                      textfont=dict(color="#E5E7EB"),
                       hovertemplate="%{y}<br>Participantes: %{x}<extra></extra>")
-    fig.update_yaxes(title=None, categoryorder="array", categoryarray=list(reversed(categorias_visibles)))
-    fig.update_xaxes(title="Participantes distintos", rangemode="tozero")
-    fig.update_layout(showlegend=False, height=350, paper_bgcolor="#FFFFFF", plot_bgcolor="#FFFFFF",
+    fig.update_yaxes(title=None, categoryorder="array", categoryarray=list(reversed(categorias_visibles)),
+                     tickfont=dict(color="#E5E7EB"))
+    fig.update_xaxes(title="Participantes distintos", rangemode="tozero",
+                     tickfont=dict(color="#E5E7EB"), title_font=dict(color="#E5E7EB"))
+    # FIX: se eliminan paper_bgcolor/plot_bgcolor blancos -> hereda el tema oscuro de Streamlit
+    fig.update_layout(showlegend=False, height=350,
                       margin=dict(l=15, r=35, t=20, b=35))
     return fig
 
