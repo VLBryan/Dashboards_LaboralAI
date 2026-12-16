@@ -74,21 +74,21 @@ def inscripciones_por_categoria(df_inscripciones):
     if df_inscripciones.empty:
         return pd.DataFrame(columns=["category", "Inscripciones"])
     
-    # Usamos la columna enriquecida 'categoria_dashboard' creada en cargar_datos.py
+    # Usar categoria_dashboard (derivada del título) en lugar de category (que viene vacío)
     col_grupo = "categoria_dashboard" if "categoria_dashboard" in df_inscripciones.columns else "category"
     validos = df_inscripciones[df_inscripciones[col_grupo].notna() & (df_inscripciones[col_grupo] != "No informado")].copy()
     
     if validos.empty:
         return pd.DataFrame(columns=["category", "Inscripciones"])
         
-    # Renombramos a 'category' para mantener compatibilidad con graficos.py
+    # Renombrar a 'category' para mantener compatibilidad con graficos.py
     return validos.groupby(col_grupo)["eventguest_id"].nunique().reset_index(name="Inscripciones").rename(columns={col_grupo: "category"}).sort_values("Inscripciones", ascending=False)
 
 def eventos_por_tipo(df_events):
     if df_events.empty:
         return pd.DataFrame(columns=["Tipo", "Eventos"])
     validos = df_events.copy()
-    # Fallback inteligente: si 'type' está vacío, usamos 'modality' (que el EDA mostró que tiene datos)
+    # Fallback: si type está vacío, usar modality (aunque el gráfico se eliminará del dashboard)
     validos["Tipo"] = validos["type"].fillna(validos["modality"]).fillna(validos["categoria_dashboard"]).fillna("No informado")
     validos["Tipo"] = validos["Tipo"].astype(str).replace({"nan": "No informado", "None": "No informado", "": "No informado"})
     return validos["Tipo"].value_counts().rename_axis("Tipo").reset_index(name="Eventos")
@@ -98,7 +98,7 @@ def inscripciones_por_empresa(df_inscripciones):
         return pd.DataFrame(columns=["Empresa", "Inscripciones"])
     validos = df_inscripciones.copy()
     
-    # PRIORIDAD: entityType_dashboard (contiene UNSA, Certus, etc. según el EDA)
+    # PRIORIDAD: entityType_dashboard (normalizada con aliases) en lugar de companyName
     col_entidad = "entityType_dashboard" if "entityType_dashboard" in validos.columns else "companyName"
     
     validos["Empresa"] = validos[col_entidad].fillna(validos["companyName"]).fillna(validos["companyId"]).fillna("No informado")
