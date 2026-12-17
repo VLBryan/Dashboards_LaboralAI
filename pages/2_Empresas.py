@@ -152,6 +152,37 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
+vista_empresas = st.radio(
+    "Sección de Empresas",
+    ["Ofertas", "Programas"],
+    horizontal=True,
+    key="empresas_seccion",
+)
+
+if vista_empresas == "Programas":
+    with st.container(key="empresas_dashboard"):
+        st.markdown(
+            '<div class="empresa-hero">'
+            '<div class="empresa-eyebrow">LABORAL.AI · EMPRESAS Y TALENTO</div>'
+            '<h1>Seguimiento de programas</h1>'
+            '<p>Participación, desarrollo y uso de Laboral.AI</p>'
+            '</div>',
+            unsafe_allow_html=True,
+        )
+        st.caption(
+            "El seguimiento muestra toda la evidencia disponible del programa. "
+            "Los filtros de empresa y ofertas de la barra lateral no modifican esta cohorte."
+        )
+        seccion(
+            "01",
+            "Seguimiento de programas",
+            "Actividad, perfil profesional y avance de los participantes",
+        )
+        from src.empresas.programas import mostrar_seguimiento_programas
+
+        mostrar_seguimiento_programas(mostrar, tarjeta, numero)
+    st.stop()
+
 with st.container(key="empresas_dashboard"):
     nombre = "Panorama de empresas" if empresa is None else nombres[empresa]
     st.markdown('<div class="empresa-hero"><div class="empresa-eyebrow">LABORAL.AI · EMPRESAS Y TALENTO</div>'
@@ -166,22 +197,33 @@ with st.container(key="empresas_dashboard"):
 
     # El catálogo de empresas es una referencia completa, no una cohorte de seis meses.
     total_empresas=tablas["empresas"]["_id"].dropna().nunique()
-    abiertas=ofertas.loc[ofertas["status"].eq("OPEN")].copy()
-    vacantes=metricas.resumen_vacantes(abiertas)
-    valor_vacantes=vacantes["vacantes_declaradas"]
+    abiertas = ofertas.loc[ofertas["status"].eq("OPEN")].copy()
+    resumen_internas = metricas.resumen_vacantes(
+        abiertas.loc[abiertas["origen_oferta"].eq("Interna")]
+    )
+    resumen_externas = metricas.resumen_vacantes(
+        abiertas.loc[abiertas["origen_oferta"].eq("Externa")]
+    )
+    valor_internas = resumen_internas["vacantes_declaradas"]
+    valor_externas = resumen_externas["vacantes_declaradas"]
     tarjetas=[
         ("Empresas registradas",numero(total_empresas),"Catálogo completo · no cambia con filtros","#0047C7"),
         ("Ofertas creadas",numero(len(ofertas)),"Período y filtros seleccionados","#087CFA"),
         ("Postulaciones",numero(len(postulaciones)),"Creadas en el período seleccionado","#008F97"),
-        ("Vacantes disponibles",numero(valor_vacantes) if valor_vacantes is not None else "Sin dato","Declaradas en ofertas actualmente abiertas","#008F97"),
         ("Ofertas abiertas",numero(len(abiertas)),"Creadas en el período · estado actual","#087CFA"),
+        ("Vacantes internas",numero(valor_internas) if valor_internas is not None else "Sin dato","Declaradas en ofertas abiertas","#008F97"),
+        ("Vacantes externas",numero(valor_externas) if valor_externas is not None else "Sin dato","Declaradas en ofertas abiertas","#19B9EC"),
     ]
-    for columna,(titulo,valor,nota,color) in zip(st.columns(5),tarjetas):
-        with columna: tarjeta(titulo,valor,nota,color)
-    if valor_vacantes is None:
-        st.caption("Vacantes disponibles: sin información válida declarada en ofertas abiertas de esta selección. No se estima a partir de la cantidad de ofertas.")
-    else:
-        st.caption(f"Vacantes: dato válido en {vacantes['ofertas_con_vacantes_validas']} de {len(abiertas)} ofertas abiertas; las restantes no se contabilizan en la suma.")
+    for inicio_tarjetas in (0, 3):
+        for columna,(titulo,valor,nota,color) in zip(
+            st.columns(3), tarjetas[inicio_tarjetas:inicio_tarjetas + 3]
+        ):
+            with columna:
+                tarjeta(titulo,valor,nota,color)
+    st.caption(
+        "Las vacantes se suman solo en ofertas abiertas con cantidad válida declarada. "
+        "Las ofertas sin origen especificado no se asignan al grupo interno ni al externo."
+    )
     if ofertas.empty and postulaciones.empty:
         st.info("No hay publicaciones ni postulaciones para esta combinación. Cambia la selección o pulsa Limpiar filtros.")
 
@@ -215,13 +257,17 @@ with st.container(key="empresas_dashboard"):
         else: st.info("Sin ofertas para comparar niveles.")
         st.caption("Clasificación unificada del nivel laboral. Los códigos originales se conservan en el detalle; no se repite su gráfico.")
 
-    seccion("03","Condiciones y ubicación","Modalidades de trabajo y distribución regional")
-    a,b=st.columns(2)
+    seccion("03","Modalidad, origen y ubicación","Cómo se publican las ofertas y dónde se encuentran")
+    a,b,c=st.columns(3)
     region=metricas.ofertas_por_region(ofertas)
+    origen=metricas.ofertas_por_origen(ofertas)
     with a:
         if not ofertas.empty: mostrar(graficos.ofertas_por_modalidad(metricas.ofertas_por_modalidad(ofertas)),"empresas_modalidad",alto=390,margen=110)
         else: st.info("Sin ofertas para comparar modalidades.")
     with b:
+        if not origen.empty: mostrar(graficos.ofertas_por_origen(origen),"empresas_origen",alto=390,margen=125)
+        else: st.info("Sin ofertas para comparar su origen.")
+    with c:
         if not region.empty: mostrar(graficos.ofertas_por_region(region.head(10)),"empresas_region",alto=390,color="#087CFA",margen=150)
         else: st.info("Sin ofertas para comparar regiones.")
     with st.expander("Ver todas las regiones y áreas profesionales"):
@@ -257,10 +303,6 @@ with st.container(key="empresas_dashboard"):
         if not ranking.empty: mostrar(graficos.ranking_ofertas_postulaciones(ranking),"empresas_ranking_post",alto=420,color="#087CFA",margen=220)
         else: st.info("No hay ofertas con postulaciones registradas en la selección.")
         st.caption("Este ranking conserva ofertas anteriores al período si recibieron postulaciones durante los seis meses.")
-
-    seccion("06","Seguimiento de programas","Participación, desarrollo y uso de Laboral.AI durante todo el seguimiento disponible")
-    from src.empresas.programas import mostrar_seguimiento_programas
-    mostrar_seguimiento_programas(mostrar, tarjeta, numero)
 
     with st.expander("Consultar detalle de ofertas"):
         campos=['title','empleador_mostrado','origen_oferta','geographicDepartment','nivel_laboral_nombre','jobType','status','createdAt','vacancies','cantidad_postulaciones']
