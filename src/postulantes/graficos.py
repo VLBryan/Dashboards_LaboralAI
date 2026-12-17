@@ -374,3 +374,32 @@ def grafico_brecha_skills(df_brecha: pd.DataFrame) -> go.Figure:
         )
     )
     return _estilizar_figura(fig, "Top Hard Skills Demandadas vs. Cobertura en Postulantes", alto=380, margen_der=165)
+
+def grafico_uso_creditos(df_creditos: pd.DataFrame) -> go.Figure:
+    """Barras horizontales que muestran en qué funcionalidades gastan más créditos los postulantes."""
+    if df_creditos.empty:
+        return go.Figure()
+
+    df_ord = df_creditos.sort_values("creditos_usados", ascending=True)
+    etiquetas = [
+        f"<b>{cred:,}</b> créditos ({ops:,} usos)"
+        for cred, ops in zip(df_ord["creditos_usados"], df_ord["operaciones"])
+    ]
+    fig = go.Figure(
+        go.Bar(
+            y=df_ord["concepto"],
+            x=df_ord["creditos_usados"],
+            orientation="h",
+            text=etiquetas,
+            textposition="outside",
+            cliponaxis=False,
+            marker=dict(color="#5E35B1"),
+            hovertemplate=(
+                "<b>%{y}</b><br>"
+                "Créditos consumidos: <b>%{x:,}</b><br>"
+                "Operaciones realizadas: <b>%{customdata:,}</b><extra></extra>"
+            ),
+            customdata=df_ord["operaciones"],
+        )
+    )
+    return _estilizar_figura(fig, "Consumo de Créditos por Funcionalidad de Plataforma", alto=360, margen_der=155)

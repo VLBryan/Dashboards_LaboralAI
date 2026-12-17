@@ -1,6 +1,12 @@
 """Cálculo de KPIs y agregaciones completas para el dominio de Postulantes."""
 
 from __future__ import annotations
+import re
+import unicodedata
+
+import pandas as pd
+
+
 
 import pandas as pd
 
@@ -255,3 +261,220 @@ def calcular_brecha_skills_mercado(
 
     top_demanda["prioridad_curso"] = top_demanda.apply(_etiquetar_prioridad, axis=1)
     return top_demanda
+
+def _limpiar_texto_base(texto: str) -> str:
+    """Elimina tildes y pasa a minúsculas para comparar textos equivalentes."""
+    nfkd = unicodedata.normalize("NFKD", texto.lower().strip())
+    return "".join(c for c in nfkd if not unicodedata.combining(c))
+
+
+def normalizar_serie_carreras(serie: pd.Series) -> pd.Series:
+    """Unifica carreras repetidas quitando prefijos ('Estudiante de', 'Egresado de', etc.) y normalizando nombres."""
+    prefijos = re.compile(
+        r"^(?:estudiante(?:s)?\s+(?:de\s+|en\s+)?|egresad[oa]\s+(?:de\s+|en\s+)?|"
+        r"bachiller\s+(?:de\s+|en\s+)?|licenciad[oa]\s+(?:de\s+|en\s+)?|"
+        r"t[eé]cnic[oa]\s+(?:de\s+|en\s+)?|carrera\s+(?:de\s+|en\s+)?|ing\.?\s+)",
+        flags=re.IGNORECASE,
+    )
+
+    correcciones_canonicas = {
+        "administracion": "Administración",
+        "administracion de empresas": "Administración de Empresas",
+        "administracion de negocios internacionales": "Administración de Negocios Internacionales",
+        "ingenieria industrial": "Ingeniería Industrial",
+        "ingenieria aeroespacial": "Ingeniería Aeroespacial",
+        "ingenieria de sistemas": "Ingeniería de Sistemas",
+        "ingenieria de software": "Ingeniería de Software",
+        "ingenieria civil": "Ingeniería Civil",
+        "ingenieria mecanica": "Ingeniería Mecánica",
+        "ingenieria electronica": "Ingeniería Electrónica",
+        "ingenieria ambiental": "Ingeniería Ambiental",
+        "ingenieria comercial": "Ingeniería Comercial",
+        "diseno y desarrollo de software": "Diseño y Desarrollo de Software",
+        "big data y ciencia de datos": "Big Data y Ciencia de Datos",
+        "ciencia de datos": "Ciencia de Datos",
+        "psicologia": "Psicología",
+        "contabilidad": "Contabilidad",
+        "economia": "Economía",
+        "marketing": "Marketing",
+        "comunicacion": "Comunicación",
+        "derecho": "Derecho",
+    }
+
+    def _normalizar_uno(valor: object) -> str:
+        if pd.isna(valor):
+            return "No especificada"
+        limpio = re.sub(r"\s+", " ", str(valor).strip())
+        if not limpio or limpio.lower() in {"no especificada", "sin dato", "ninguna", "none", "nan"}:
+            return "No especificada"
+
+        # Quitar prefijos repetitivos ("Estudiante de ", "Estudiante ", etc.)
+        sin_prefijo = prefijos.sub("", limpio).strip(" -–:.")
+        if not sin_prefijo:
+            sin_prefijo = limpio
+
+        clave = _limpiar_texto_base(sin_prefijo)
+        clave = re.sub(r"^ingenier[oa]\b", "ingenieria", clave)
+        if clave in correcciones_canonicas:
+            return correcciones_canonicas[clave]
+
+        # Capitalización limpia conservando conectores en minúscula
+        conectores = {"de", "del", "la", "las", "los", "y", "e", "en"}
+        palabras = sin_prefijo.split()
+        formateadas = [
+            p.lower() if (i > 0 and p.lower() in conectores) else p.capitalize()
+            for i, p in enumerate(palabras)
+        ]
+        return " ".join(formateadas)
+
+    return serie.apply(_normalizar_uno)
+
+
+def calcular_uso_creditos(
+    datos: dict[str, pd.DataFrame], df_postulantes_filtrado: pd.DataFrame, top_n: int = 10
+) -> pd.DataFrame:
+    """Agrupa en qué funcionalidades ('event') gastan más sus créditos los postulantes."""
+    ops = datos.get("creditoperations", pd.DataFrame()).copy()
+    if ops.empty or df_postulantes_filtrado.empty:
+        return pd.DataFrame(columns=["concepto", "operaciones", "creditos_usados"])
+
+    # Filtrar por los postulantes del filtro actual
+    if "userId" in ops.columns and "user_id" in df_postulantes_filtrado.columns:
+        ids_validos = set(df_postulantes_filtrado["user_id"].astype(str))
+        ops = ops[ops["userId"].astype(str).isin(ids_validos)]
+
+    if ops.empty or "event" not in ops.columns:
+        return pd.DataFrame(columns=["concepto", "operaciones", "creditos_usados"])
+
+    # Excluir operaciones fallidas o con créditos devueltos (si existen válidas)
+    ops_filtradas = ops.copy()
+    if "creditRestored" in ops_filtradas.columns:
+        sin_devolver = ops_filtradas[ops_filtradas["creditRestored"].fillna(False) != True]
+        if not sin_devolver.empty:
+            ops_filtradas = sin_devolver
+
+    if "status" in ops_filtradas.columns:
+        estados_excluidos = {"failed", "refunded", "cancelled", "canceled", "restored", "error"}
+        estado_norm = ops_filtradas["status"].fillna("").astype(str).str.lower().str.strip()
+        validas = ops_filtradas[~estado_norm.isin(estados_excluidos)]
+        if not validas.empty:
+            ops_filtradas = validas
+
+    ops = ops_filtradas[ops_filtradas["event"].notna()].copy()
+    if ops.empty:
+        return pd.DataFrame(columns=["concepto", "operaciones", "creditos_usados"])
+
+    etiquetas_legibles = {
+        "employability": "Análisis de Empleabilidad",
+        "employability_analysis": "Análisis de Empleabilidad",
+        "cv_analysis": "Análisis de CV con IA",
+        "cv_review": "Revisión de CV",
+        "cv_generation": "Generación de CV",
+        "ai_chat": "Asistente IA (Chat)",
+        "chat": "Asistente IA (Chat)",
+        "course": "Inscripción a Cursos",
+        "course_enrollment": "Inscripción a Cursos",
+        "quiz": "Quizzes y Evaluaciones",
+        "job_application": "Postulación a Ofertas",
+        "application": "Postulación a Ofertas",
+        "interview": "Simulador de Entrevistas",
+        "mock_interview": "Simulador de Entrevistas",
+    }
+
+    def _formatear_evento(val: object) -> str:
+        txt = str(val).strip()
+        if not txt:
+            return "Otros usos"
+        clave = txt.lower().replace("-", "_").replace(".", "_").replace(" ", "_")
+        if clave in etiquetas_legibles:
+            return etiquetas_legibles[clave]
+        return txt.replace("_", " ").replace("-", " ").replace(".", " ").title()
+
+    ops["concepto"] = ops["event"].apply(_formatear_evento)
+    ops["monto_abs"] = (
+        pd.to_numeric(ops["credits"], errors="coerce").fillna(0).abs()
+        if "credits" in ops.columns
+        else 1
+    )
+
+    res = (
+        ops.groupby("concepto", as_index=False)
+        .agg(operaciones=("concepto", "size"), creditos_usados=("monto_abs", "sum"))
+        .sort_values(["creditos_usados", "operaciones"], ascending=False)
+        .head(top_n)
+    )
+    res["creditos_usados"] = res["creditos_usados"].round(0).astype(int)
+    return res
+
+    # Detectar columna de cantidad y filtrar solo consumo/gasto de créditos (no recargas/regalos)
+    col_monto = next((c for c in ["amount", "credits", "quantity", "value"] if c in ops.columns), None)
+    col_tipo = next((c for c in ["type", "operationType", "kind"] if c in ops.columns), None)
+
+    if col_tipo:
+        tipos_norm = ops[col_tipo].fillna("").astype(str).str.lower().str.strip()
+        es_gasto = tipos_norm.isin(
+            {"spend", "spent", "debit", "use", "used", "consume", "consumed", "deduct", "deduction", "gasto", "consumo"}
+        )
+        if es_gasto.any():
+            ops = ops[es_gasto].copy()
+        elif col_monto:
+            montos_num = pd.to_numeric(ops[col_monto], errors="coerce").fillna(0)
+            if (montos_num < 0).any():
+                ops = ops[montos_num < 0].copy()
+    elif col_monto:
+        montos_num = pd.to_numeric(ops[col_monto], errors="coerce").fillna(0)
+        if (montos_num < 0).any():
+            ops = ops[montos_num < 0].copy()
+
+    if ops.empty:
+        return pd.DataFrame(columns=["concepto", "operaciones", "creditos_usados"])
+
+    # Detectar columna descriptiva del motivo de uso
+    col_motivo = next(
+        (c for c in ["reason", "feature", "service", "concept", "action", "description", "source", "category"] if c in ops.columns),
+        col_tipo,
+    )
+    if not col_motivo:
+        return pd.DataFrame(columns=["concepto", "operaciones", "creditos_usados"])
+
+    etiquetas_legibles = {
+        "employability": "Análisis de Empleabilidad",
+        "employability_analysis": "Análisis de Empleabilidad",
+        "cv_analysis": "Análisis de CV con IA",
+        "cv_review": "Revisión de CV",
+        "cv_generation": "Generación de CV",
+        "ai_chat": "Asistente IA (Chat)",
+        "chat": "Asistente IA (Chat)",
+        "course": "Inscripción a Cursos",
+        "course_enrollment": "Inscripción a Cursos",
+        "quiz": "Quizzes y Evaluaciones",
+        "job_application": "Postulación a Ofertas",
+        "application": "Postulación a Ofertas",
+        "interview": "Simulador de Entrevistas",
+        "mock_interview": "Simulador de Entrevistas",
+    }
+
+    def _formatear_motivo(val: object) -> str:
+        if pd.isna(val):
+            return "Otros usos"
+        txt = str(val).strip()
+        if not txt:
+            return "Otros usos"
+        clave = txt.lower().replace("-", "_").replace(" ", "_")
+        if clave in etiquetas_legibles:
+            return etiquetas_legibles[clave]
+        return txt.replace("_", " ").capitalize()
+
+    ops["concepto"] = ops[col_motivo].apply(_formatear_motivo)
+    ops["monto_abs"] = (
+        pd.to_numeric(ops[col_monto], errors="coerce").fillna(1).abs() if col_monto else 1
+    )
+
+    res = (
+        ops.groupby("concepto", as_index=False)
+        .agg(operaciones=("concepto", "size"), creditos_usados=("monto_abs", "sum"))
+        .sort_values(["creditos_usados", "operaciones"], ascending=False)
+        .head(top_n)
+    )
+    res["creditos_usados"] = res["creditos_usados"].round(0).astype(int)
+    return res

@@ -19,6 +19,7 @@ from src.postulantes.graficos import (
     grafico_embudo_conversion,
     grafico_evolucion_area,
     grafico_radar_individual,
+    grafico_uso_creditos,
 )
 from src.postulantes.metricas import (
     agrupar_ciclo_postulante,
@@ -28,6 +29,8 @@ from src.postulantes.metricas import (
     calcular_demanda_ofertas_mensual,
     calcular_embudo_conversion,
     calcular_kpis_postulantes,
+    calcular_uso_creditos,
+    normalizar_serie_carreras,
     resumen_uso_herramientas,
     volumen_interacciones_totales,
 )
@@ -155,6 +158,7 @@ if not datos_crudos or datos_crudos.get("usuarios_base") is None or datos_crudos
     st.stop()
 
 df_postulantes = preparar_postulantes(datos_crudos)
+df_postulantes["carrera"] = normalizar_serie_carreras(df_postulantes["carrera"])
 
 # ==============================================================================
 # FILTROS GLOBALES EN BARRA LATERAL
@@ -197,7 +201,7 @@ tab_resumen, tab_perfil, tab_actividad, tab_individual = st.tabs(
     [
         "1. Resumen y Conversión (6 gráficos)",
         "2. Perfil Profesional y Talent (10 gráficos)",
-        "3. Uso de Plataforma y Formación (7 gráficos)",
+        "3. Uso de Plataforma y Formación (8 gráficos)",
         "4. Ficha Individual y Registros (2 gráficos + Ficha)",
     ]
 )
@@ -560,7 +564,7 @@ with tab_perfil:
             )
 
 # ------------------------------------------------------------------------------
-# PESTAÑA 3: USO DE PLATAFORMA Y FORMACIÓN (7 GRÁFICOS + DESAFÍO 1)
+# PESTAÑA 3: USO DE PLATAFORMA Y FORMACIÓN (8 GRÁFICOS + DESAFÍO 1)
 # ------------------------------------------------------------------------------
 with tab_actividad:
     with st.container(border=True):
@@ -693,6 +697,14 @@ with tab_actividad:
             ),
             width="stretch",
         )
+
+    df_uso_cred = calcular_uso_creditos(datos_crudos, df_t3, top_n=10)
+    with st.container(border=True):
+        if df_uso_cred.empty:
+            st.markdown("**Consumo de Créditos por Funcionalidad de Plataforma**")
+            st.info("No se registran consumos de créditos para los postulantes en el filtro actual.")
+        else:
+            st.plotly_chart(grafico_uso_creditos(df_uso_cred), width="stretch")
 
     st.markdown(
         '<div class="seccion-banner">Desafío 1: Demanda del Mercado vs. Prioridad de Cursos y Habilidades</div>',
