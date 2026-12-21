@@ -478,3 +478,116 @@ def calcular_uso_creditos(
     )
     res["creditos_usados"] = res["creditos_usados"].round(0).astype(int)
     return res
+
+def _contar_herramientas_por_fila(df: pd.DataFrame) -> pd.Series:
+    """Cuenta cuántas herramientas distintas ha utilizado cada postulante."""
+    checks = []
+    if "tiene_cv" in df.columns:
+        checks.append(df["tiene_cv"].astype(int))
+    for col in (
+        "total_quizzes",
+        "total_eventos_plataforma",
+        "total_postulaciones",
+        "total_cursos",
+        "total_analisis_empleabilidad",
+        "total_chats_ia",
+    ):
+        if col in df.columns:
+            checks.append((df[col] > 0).astype(int))
+    return sum(checks) if checks else pd.Series(0, index=df.index)
+
+
+def promedio_herramientas_por_origen(df: pd.DataFrame) -> pd.DataFrame:
+    """Calcula el promedio de herramientas distintas usadas según código de invitación/origen."""
+    if df.empty or "tipo_postulante" not in df.columns:
+        return pd.DataFrame(columns=["tipo_postulante", "promedio_herramientas"])
+
+    tmp = df.copy()
+    tmp["n_herr"] = _contar_herramientas_por_fila(tmp)
+    res = (
+        tmp.groupby("tipo_postulante", as_index=False)["n_herr"]
+        .mean()
+        .rename(columns={"n_herr": "promedio_herramientas"})
+        .sort_values("promedio_herramientas", ascending=False)
+    )
+    res["promedio_herramientas"] = res["promedio_herramientas"].round(2)
+    return res
+
+
+def promedio_herramientas_por_completitud(df: pd.DataFrame) -> pd.DataFrame:
+    """Calcula el promedio de herramientas distintas usadas según nivel de completitud del perfil."""
+    if df.empty or "pct_perfil_completado" not in df.columns:
+        return pd.DataFrame(columns=["tramo_perfil", "promedio_herramientas"])
+
+    tmp = df.copy()
+    tmp["n_herr"] = _contar_herramientas_por_fila(tmp)
+    tmp["tramo_perfil"] = pd.cut(
+        tmp["pct_perfil_completado"],
+        bins=[-1, 39, 79, 100],
+        labels=["Inicial (< 40%)", "Intermedio (40-79%)", "Completo (80-100%)"],
+    ).astype(str)
+
+    orden = ["Inicial (< 40%)", "Intermedio (40-79%)", "Completo (80-100%)"]
+    res = (
+        tmp.groupby("tramo_perfil", as_index=False)["n_herr"]
+        .mean()
+        .rename(columns={"n_herr": "promedio_herramientas"})
+    )
+    res["promedio_herramientas"] = res["promedio_herramientas"].round(2)
+    res["tramo_perfil"] = pd.Categorical(res["tramo_perfil"], categories=orden, ordered=True)
+    return res.sort_values("tramo_perfil")
+
+def agrupar_dias_actividad(df: pd.DataFrame) -> pd.DataFrame:
+    """Agrupa a los postulantes por cantidad de días distintos usando herramientas."""
+    orden = ["0 días", "1 día", "2-3 días", "4-7 días", "Más de 7 días"]
+    if df.empty or "dias_distintos_actividad" not in df.columns:
+        return pd.DataFrame({"rango_dias": orden, "cantidad": [0] * len(orden)})
+
+    def _clasificar(n: int) -> str:
+        if n <= 0:
+            return "0 días"
+        if n == 1:
+            return "1 día"
+        if n <= 3:
+            return "2-3 días"
+        if n <= 7:
+            return "4-7 días"
+        return "Más de 7 días"
+
+    etiquetas = df["dias_distintos_actividad"].fillna(0).astype(int).apply(_clasificar)
+    conteo = etiquetas.value_counts().reindex(orden, fill_value=0).reset_index()
+    conteo.columns = ["rango_dias", "cantidad"]
+    return conteo
+
+def profundidad_uso_herramientas(df: pd.DataFrame) -> pd.DataFrame:
+    """Agrupa a los postulantes según cuántas herramientas distintas han utilizado."""
+    if df.empty:
+        return pd.DataFrame(columns=["rango_herramientas", "cantidad"])
+
+    checks = []
+    if "tiene_cv" in df.columns:
+        checks.append(df["tiene_cv"].astype(int))
+    for col in (
+        "total_quizzes",
+        "total_eventos_plataforma",
+        "total_postulaciones",
+        "total_cursos",
+        "total_analisis_empleabilidad",
+        "total_chats_ia",
+    ):
+        if col in df.columns:
+            checks.append((df[col] > 0).astype(int))
+
+    if not checks:
+        return pd.DataFrame(columns=["rango_herramientas", "cantidad"])
+
+    total_usadas = sum(checks)
+    etiquetas = total_usadas.apply(
+        lambda n: "0 herramientas"
+        if n == 0
+        else ("1 herramienta" if n == 1 else ("2 herramientas" if n == 2 else ("3 herramientas" if n == 3 else "4+ herramientas")))
+    )
+    orden = ["0 herramientas", "1 herramienta", "2 herramientas", "3 herramientas", "4+ herramientas"]
+    conteo = etiquetas.value_counts().reindex(orden, fill_value=0).reset_index()
+    conteo.columns = ["rango_herramientas", "cantidad"]
+    return conteo
