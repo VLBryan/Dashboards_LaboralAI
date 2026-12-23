@@ -478,3 +478,260 @@ def calcular_uso_creditos(
     )
     res["creditos_usados"] = res["creditos_usados"].round(0).astype(int)
     return res
+
+
+def calcular_kpis_creditos(
+    datos: dict[str, pd.DataFrame], df_postulantes_filtrado: pd.DataFrame
+) -> dict[str, int | str]:
+    """Calcula los KPIs ejecutivos de saldo y consumo de créditos."""
+    usuarios_con_saldo = (
+        int((df_postulantes_filtrado["creditos_disponibles"] > 0).sum())
+        if not df_postulantes_filtrado.empty and "creditos_disponibles" in df_postulantes_filtrado.columns
+        else 0
+    )
+    total_saldo = (
+        int(df_postulantes_filtrado["creditos_disponibles"].sum())
+        if not df_postulantes_filtrado.empty and "creditos_disponibles" in df_postulantes_filtrado.columns
+        else 0
+    )
+
+    ops = datos.get("creditoperations", pd.DataFrame()).copy()
+    if ops.empty or df_postulantes_filtrado.empty:
+        return {
+            "usuarios_con_saldo": usuarios_con_saldo,
+            "total_saldo": total_saldo,
+            "usuarios_que_usaron": 0,
+            "total_operaciones": 0,
+            "total_creditos_usados": 0,
+            "funcion_mas_pedida": "Sin datos",
+            "usos_mas_pedida": 0,
+        }
+
+    if "userId" in ops.columns and "user_id" in df_postulantes_filtrado.columns:
+        ids_validos = set(df_postulantes_filtrado["user_id"].astype(str))
+        ops = ops[ops["userId"].astype(str).isin(ids_validos)]
+
+    if "creditRestored" in ops.columns:
+        sin_devolver = ops[ops["creditRestored"].fillna(False) != True]
+        if not sin_devolver.empty:
+            ops = sin_devolver
+
+    if "status" in ops.columns:
+        estados_excluidos = {"failed", "refunded", "cancelled", "canceled", "restored", "error"}
+        estado_norm = ops["status"].fillna("").astype(str).str.lower().str.strip()
+        validas = ops[~estado_norm.isin(estados_excluidos)]
+        if not validas.empty:
+            ops = validas
+
+    usuarios_que_usaron = int(ops["userId"].astype(str).nunique()) if not ops.empty and "userId" in ops.columns else 0
+    total_operaciones = int(len(ops))
+    total_creditos_usados = (
+        int(pd.to_numeric(ops["credits"], errors="coerce").fillna(0).abs().sum().round(0))
+        if not ops.empty and "credits" in ops.columns
+        else 0
+    )
+
+    df_ranking = calcular_uso_creditos(datos, df_postulantes_filtrado, top_n=10)
+    if not df_ranking.empty:
+        top_fila = df_ranking.sort_values("operaciones", ascending=False).iloc[0]
+        funcion_mas_pedida = str(top_fila["concepto"])
+        usos_mas_pedida = int(top_fila["operaciones"])
+    else:
+        funcion_mas_pedida = "Sin datos"
+        usos_mas_pedida = 0
+
+    return {
+        "usuarios_con_saldo": usuarios_con_saldo,
+        "total_saldo": total_saldo,
+        "usuarios_que_usaron": usuarios_que_usaron,
+        "total_operaciones": total_operaciones,
+        "total_creditos_usados": total_creditos_usados,
+        "funcion_mas_pedida": funcion_mas_pedida,
+        "usos_mas_pedida": usos_mas_pedida,
+    }
+
+def calcular_reactivacion_postulantes(
+    datos: dict[str, pd.DataFrame], df_postulantes_filtrado: pd.DataFrame
+) -> dict[str, object]:
+    """Calcula el tiempo promedio (días/horas) entre acciones reales consecutivas: global y por funcionalidad."""
+    fuentes = [
+        ("user_events", "userId", "Eventos en Plataforma"),
+        ("applications", "applicant", "Postulaciones"),
+        ("aimessages", "user", "Asistente IA (Chat)"),
+        ("creditoperations", "userId", "Uso de Créditos"),
+        ("courseenrollments", "user", "Cursos"),
+        ("savedjobs", "user", "Ofertas Guardadas"),
+    ]
+
+    if df_postulantes_filtrado.empty or "user_id" not in df_postulantes_filtrado.columns:
+        return {
+            "global_horas": 0.0,
+            "global_dias": 0.0,
+            "mediana_horas": 0.0,
+            "usuarios_reactivados": 0,
+            "por_funcionalidad": pd.DataFrame(
+                columns=["funcionalidad", "promedio_dias", "promedio_horas", "mediana_horas", "usuarios_con_retorno", "retornos"]
+            ),
+        }
+
+    ids_validos = set(df_postulantes_filtrado["user_id"].astype(str))
+    registros = []
+
+    for tabla, col_fk, etiqueta in fuentes:
+        df_src = datos.get(tabla, pd.DataFrame())
+        if df_src.empty or col_fk not in df_src.columns or "createdAt" not in df_src.columns:
+            continue
+
+        tmp = pd.DataFrame({
+            "user_id": df_src[col_fk].fillna("").astype(str).str.strip(),
+            "fecha": pd.to_datetime(df_src["createdAt"], errors="coerce", utc=True),
+            "funcionalidad": etiqueta,
+        })
+        tmp = tmp[tmp["user_id"].isin(ids_validos) & tmp["fecha"].notna()]
+        if not tmp.empty:
+            registros.append(tmp)
+
+    if not registros:
+        return {
+            "global_horas": 0.0,
+            "global_dias": 0.0,
+            "mediana_horas": 0.0,
+            "usuarios_reactivados": 0,
+            "por_funcionalidad": pd.DataFrame(
+                columns=["funcionalidad", "promedio_dias", "promedio_horas", "mediana_horas", "usuarios_con_retorno", "retornos"]
+            ),
+        }
+
+    df_all = pd.concat(registros, ignore_index=True).sort_values(["user_id", "fecha"])
+
+    # Reactivación global (regresar a Laboral entre dos acciones distintas, > 1 min para evitar duplicados)
+    df_all["diff_horas"] = df_all.groupby("user_id")["fecha"].diff().dt.total_seconds() / 3600.0
+    retornos_globales = df_all[df_all["diff_horas"] > (1.0 / 60.0)]
+
+    if not retornos_globales.empty:
+        global_horas = round(float(retornos_globales["diff_horas"].mean()), 1)
+        global_dias = round(global_horas / 24.0, 2)
+        mediana_horas = round(float(retornos_globales["diff_horas"].median()), 1)
+        usuarios_reactivados = int(retornos_globales["user_id"].nunique())
+    else:
+        global_horas = 0.0
+        global_dias = 0.0
+        mediana_horas = 0.0
+        usuarios_reactivados = 0
+
+    # Reactivación por funcionalidad (regresar a la misma herramienta)
+    df_func = df_all.sort_values(["funcionalidad", "user_id", "fecha"]).copy()
+    df_func["diff_horas"] = df_func.groupby(["funcionalidad", "user_id"])["fecha"].diff().dt.total_seconds() / 3600.0
+    retornos_func = df_func[df_func["diff_horas"] > (1.0 / 60.0)]
+
+    if not retornos_func.empty:
+        por_func = (
+            retornos_func.groupby("funcionalidad", as_index=False)
+            .agg(
+                promedio_horas=("diff_horas", "mean"),
+                mediana_horas=("diff_horas", "median"),
+                usuarios_con_retorno=("user_id", "nunique"),
+                retornos=("diff_horas", "count"),
+            )
+            .sort_values("promedio_horas", ascending=True)
+        )
+        por_func["promedio_horas"] = por_func["promedio_horas"].round(1)
+        por_func["mediana_horas"] = por_func["mediana_horas"].round(1)
+        por_func["promedio_dias"] = (por_func["promedio_horas"] / 24.0).round(2)
+        por_func = por_func[
+            ["funcionalidad", "promedio_dias", "promedio_horas", "mediana_horas", "usuarios_con_retorno", "retornos"]
+        ]
+    else:
+        por_func = pd.DataFrame(
+            columns=["funcionalidad", "promedio_dias", "promedio_horas", "mediana_horas", "usuarios_con_retorno", "retornos"]
+        )
+
+    return {
+        "global_horas": global_horas,
+        "global_dias": global_dias,
+        "mediana_horas": mediana_horas,
+        "usuarios_reactivados": usuarios_reactivados,
+        "por_funcionalidad": por_func,
+    }
+
+def calcular_tiempos_hitos(
+    datos: dict[str, pd.DataFrame], df_postulantes_filtrado: pd.DataFrame
+) -> dict[str, object]:
+    """Calcula tiempos reales hasta hitos (registro -> CV, registro -> postulación, CV -> postulación)."""
+    vacio = {
+        "reg_a_cv_dias": 0.0,
+        "reg_a_cv_mediana_h": 0.0,
+        "n_cv": 0,
+        "reg_a_app_dias": 0.0,
+        "reg_a_app_mediana_h": 0.0,
+        "n_app": 0,
+        "cv_a_app_dias": 0.0,
+        "cv_a_app_mediana_h": 0.0,
+        "n_cv_app": 0,
+    }
+    if (
+        df_postulantes_filtrado.empty
+        or "user_id" not in df_postulantes_filtrado.columns
+        or "createdAt" not in df_postulantes_filtrado.columns
+    ):
+        return vacio
+
+    base_u = df_postulantes_filtrado[["user_id", "createdAt"]].copy()
+    base_u["user_id"] = base_u["user_id"].astype(str).str.strip()
+    base_u["fecha_reg"] = pd.to_datetime(base_u["createdAt"], errors="coerce", utc=True)
+    base_u = base_u[base_u["fecha_reg"].notna()].drop_duplicates(subset=["user_id"])
+    if base_u.empty:
+        return vacio
+
+    ids_validos = set(base_u["user_id"])
+
+    # Primer evento de CV (cv_created o cv_uploaded)
+    ue = datos.get("user_events", pd.DataFrame()).copy()
+    primer_cv = pd.DataFrame(columns=["user_id", "fecha_cv"])
+    if not ue.empty and {"userId", "eventName", "createdAt"}.issubset(ue.columns):
+        ue = ue[ue["eventName"].isin(["cv_created", "cv_uploaded"])].copy()
+        ue["user_id"] = ue["userId"].fillna("").astype(str).str.strip()
+        ue["fecha_cv"] = pd.to_datetime(ue["createdAt"], errors="coerce", utc=True)
+        ue = ue[ue["user_id"].isin(ids_validos) & ue["fecha_cv"].notna()]
+        if not ue.empty:
+            primer_cv = ue.groupby("user_id", as_index=False)["fecha_cv"].min()
+
+    # Primera postulación
+    apps = datos.get("applications", pd.DataFrame()).copy()
+    primer_app = pd.DataFrame(columns=["user_id", "fecha_app"])
+    if not apps.empty and {"applicant", "createdAt"}.issubset(apps.columns):
+        apps["user_id"] = apps["applicant"].fillna("").astype(str).str.strip()
+        apps["fecha_app"] = pd.to_datetime(apps["createdAt"], errors="coerce", utc=True)
+        apps = apps[apps["user_id"].isin(ids_validos) & apps["fecha_app"].notna()]
+        if not apps.empty:
+            primer_app = apps.groupby("user_id", as_index=False)["fecha_app"].min()
+
+    df_m = base_u.merge(primer_cv, on="user_id", how="left").merge(primer_app, on="user_id", how="left")
+
+    def _resumir(s_horas: pd.Series) -> tuple[float, float, int]:
+        s = s_horas[s_horas.notna() & (s_horas >= 0)]
+        if s.empty:
+            return 0.0, 0.0, 0
+        return round(float(s.mean() / 24.0), 2), round(float(s.median()), 1), int(len(s))
+
+    reg_a_cv_dias, reg_a_cv_mediana_h, n_cv = _resumir(
+        (df_m["fecha_cv"] - df_m["fecha_reg"]).dt.total_seconds() / 3600.0
+    )
+    reg_a_app_dias, reg_a_app_mediana_h, n_app = _resumir(
+        (df_m["fecha_app"] - df_m["fecha_reg"]).dt.total_seconds() / 3600.0
+    )
+    cv_a_app_dias, cv_a_app_mediana_h, n_cv_app = _resumir(
+        (df_m["fecha_app"] - df_m["fecha_cv"]).dt.total_seconds() / 3600.0
+    )
+
+    return {
+        "reg_a_cv_dias": reg_a_cv_dias,
+        "reg_a_cv_mediana_h": reg_a_cv_mediana_h,
+        "n_cv": n_cv,
+        "reg_a_app_dias": reg_a_app_dias,
+        "reg_a_app_mediana_h": reg_a_app_mediana_h,
+        "n_app": n_app,
+        "cv_a_app_dias": cv_a_app_dias,
+        "cv_a_app_mediana_h": cv_a_app_mediana_h,
+        "n_cv_app": n_cv_app,
+    }

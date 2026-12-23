@@ -283,18 +283,23 @@ def preparar_postulantes(datos: Dict[str, pd.DataFrame]) -> pd.DataFrame:
 
     # Créditos disponibles
     creds = datos.get("usercredits", pd.DataFrame()).copy()
-    if not creds.empty and "user" in creds.columns:
-        creds["u_key"] = _a_str_limpio(creds["user"])
-        col_val_cred = next((c for c in ["credits", "balance", "amount", "availableCredits"] if c in creds.columns), None)
+    col_user_cred = next((c for c in ["userId", "user"] if c in creds.columns), None)
+    if not creds.empty and col_user_cred:
+        creds["u_key"] = _a_str_limpio(creds[col_user_cred])
+        col_val_cred = next(
+            (c for c in ["creditsAmount", "credits", "balance", "amount", "availableCredits"] if c in creds.columns),
+            None,
+        )
         if col_val_cred:
             creds["creditos_disponibles"] = pd.to_numeric(creds[col_val_cred], errors="coerce").fillna(0).astype(int)
-            c_cr = creds.groupby("u_key", as_index=False)["creditos_disponibles"].max()
+            c_cr = creds.groupby("u_key", as_index=False)["creditos_disponibles"].sum()
             base = base.merge(c_cr, left_on="user_id", right_on="u_key", how="left").drop(columns=["u_key"])
         else:
             base["creditos_disponibles"] = 0
     else:
         base["creditos_disponibles"] = 0
     base["creditos_disponibles"] = base["creditos_disponibles"].fillna(0).astype(int)
+
 
     base["es_pagador"] = base["total_pagos"] > 0
     base["estado_empleabilidad"] = base["total_analisis_empleabilidad"].apply(
@@ -310,6 +315,7 @@ def preparar_postulantes(datos: Dict[str, pd.DataFrame]) -> pd.DataFrame:
         + (base["total_idiomas"] > 0).astype(int) * 10
     )
     base["pct_perfil_completado"] = puntos.clip(0, 100)
+
 
     # --- CICLO DEL POSTULANTE (Reconstrucción multi-colección validada) ---
     fuentes_actividad = [

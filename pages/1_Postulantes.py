@@ -33,6 +33,9 @@ from src.postulantes.metricas import (
     normalizar_serie_carreras,
     resumen_uso_herramientas,
     volumen_interacciones_totales,
+    calcular_kpis_creditos,
+    calcular_reactivacion_postulantes,
+    calcular_tiempos_hitos,
 )
 from src.postulantes.transformaciones import extraer_top_coleccion_filtrada, preparar_postulantes
 from ui_helpers import render_sidebar_cache_memoria
@@ -181,6 +184,15 @@ periodo_sel = st.sidebar.selectbox("Periodo de registro", opciones_periodo, key=
 solo_activos = st.sidebar.checkbox("Solo cuentas activas", value=False, key="flt_activos")
 solo_con_cv = st.sidebar.checkbox("Solo postulantes con CV", value=False, key="flt_cv")
 
+
+tipos_globales = ["Todos"] + sorted(df_postulantes["tipo_postulante"].dropna().unique().tolist())
+tipo_global_sel = st.sidebar.selectbox(
+    "Origen (Código de invitación)",
+    tipos_globales,
+    key="flt_tipo_global",
+)
+
+
 df_global = df_postulantes.copy()
 if periodo_sel == "Últimos 6 meses" and "createdAt" in df_global.columns:
     limite_6m = datetime.now(timezone.utc) - timedelta(days=180)
@@ -194,15 +206,19 @@ if solo_activos:
 if solo_con_cv:
     df_global = df_global[df_global["tiene_cv"]]
 
+if tipo_global_sel != "Todos":
+    df_global = df_global[df_global["tipo_postulante"] == tipo_global_sel]
+
 # ==============================================================================
 # NAVEGACIÓN POR PESTAÑAS CON FILTROS PERSONALIZADOS
 # ==============================================================================
-tab_resumen, tab_perfil, tab_actividad, tab_individual = st.tabs(
+tab_resumen, tab_perfil, tab_actividad, tab_individual,tab_creditos = st.tabs(
     [
         "1. Resumen y Conversión (6 gráficos)",
         "2. Perfil Profesional y Talent (10 gráficos)",
         "3. Uso de Plataforma y Formación (8 gráficos)",
         "4. Ficha Individual y Registros (2 gráficos + Ficha)",
+        "5. Créditos (Saldo, Uso y Funciones Más Pedidas)"
     ]
 )
 
@@ -707,6 +723,89 @@ with tab_actividad:
             st.plotly_chart(grafico_uso_creditos(df_uso_cred), width="stretch")
 
     st.markdown(
+        '<div class="seccion-banner">Tiempo Promedio de Reactivación (Retorno entre Acciones Reales)</div>',
+        unsafe_allow_html=True,
+    )
+    react = calcular_reactivacion_postulantes(datos_crudos, df_t3)
+
+    rc1, rc2, rc3, rc4 = st.columns(4)
+    with rc1.container(border=True):
+        st.metric("Promedio global de retorno", f"{react['global_dias']} días", f"{react['global_horas']} horas")
+    with rc2.container(border=True):
+        st.metric("Mediana global de retorno", f"{react['mediana_horas']} h")
+    with rc3.container(border=True):
+        st.metric("Usuarios reactivados", f"{react['usuarios_reactivados']:,}")
+    with rc4.container(border=True):
+        st.metric("Criterio", "Entre acciones", "6 colecciones MongoDB")
+
+    df_react_func = react["por_funcionalidad"]
+    if df_react_func.empty:
+        st.info("No hay suficientes acciones repetidas para calcular el tiempo de reactivación en el filtro actual.")
+    else:
+        gr1, gr2 = st.columns(2)
+        with gr1.container(border=True):
+            st.plotly_chart(
+                grafico_barras_horizontales(
+                    df_react_func,
+                    "funcionalidad",
+                    "promedio_dias",
+                    "Tiempo Promedio de Retorno por Funcionalidad (Días)",
+                    escala_color="Blues",
+                    etiqueta_x="Días promedio entre acciones",
+                ),
+                width="stretch",
+                key="chart_t3_reactivacion_dias",
+            )
+        with gr2.container(border=True):
+            st.markdown("**Detalle de Reactivación por Funcionalidad**")
+            st.dataframe(
+                df_react_func.rename(
+                    columns={
+                        "funcionalidad": "Funcionalidad",
+                        "promedio_dias": "Promedio (días)",
+                        "promedio_horas": "Promedio (horas)",
+                        "mediana_horas": "Mediana (horas)",
+                        "usuarios_con_retorno": "Usuarios con retorno",
+                        "retornos": "Retornos medidos",
+                    }
+                ),
+                width="stretch",
+                hide_index=True,
+            )
+
+    st.markdown(
+        '<div class="seccion-banner">Tiempo de Uso de Funcionalidades (Hitos Reales Registrados)</div>',
+        unsafe_allow_html=True,
+    )
+    hitos = calcular_tiempos_hitos(datos_crudos, df_t3)
+
+    th1, th2, th3 = st.columns(3)
+    with th1.container(border=True):
+        st.metric(
+            "Registro → Primer CV",
+            f"{hitos['reg_a_cv_dias']} días prom.",
+            f"Mediana: {hitos['reg_a_cv_mediana_h']} h ({hitos['n_cv']} usuarios)",
+        )
+    with th2.container(border=True):
+        st.metric(
+            "Registro → 1.ª Postulación",
+            f"{hitos['reg_a_app_dias']} días prom.",
+            f"Mediana: {hitos['reg_a_app_mediana_h']} h ({hitos['n_app']} usuarios)",
+        )
+    with th3.container(border=True):
+        st.metric(
+            "Primer CV → 1.ª Postulación",
+            f"{hitos['cv_a_app_dias']} días prom.",
+            f"Mediana: {hitos['cv_a_app_mediana_h']} h ({hitos['n_cv_app']} usuarios)",
+        )
+
+    st.caption(
+        "Nota técnica: MongoDB registra únicamente el evento de finalización (cv_created, cv_uploaded, applications.createdAt) "
+        "y no la hora de inicio del formulario. Por ello se muestra el tiempo entre hitos. "
+        "Para medir la duración intra-tarea en minutos se requiere instrumentar eventos de inicio y fin en el backend."
+    )
+
+    st.markdown(
         '<div class="seccion-banner">Desafío 1: Demanda del Mercado vs. Prioridad de Cursos y Habilidades</div>',
         unsafe_allow_html=True,
     )
@@ -881,3 +980,64 @@ with tab_individual:
             ]
             columnas_existentes = [c for c in columnas_vista if c in df_t4.columns]
             st.dataframe(df_t4[columnas_existentes], width="stretch", hide_index=True)
+
+
+# ------------------------------------------------------------------------------
+# PESTAÑA 5: CRÉDITOS (SALDO, USO Y FUNCIONES MÁS PEDIDAS)
+# ------------------------------------------------------------------------------
+with tab_creditos:
+    st.markdown('<div class="seccion-banner">Resumen de Créditos y Funcionalidades Más Pedidas</div>', unsafe_allow_html=True)
+
+    kpis_cred = calcular_kpis_creditos(datos_crudos, df_global)
+    df_uso_cred_t5 = calcular_uso_creditos(datos_crudos, df_global, top_n=15)
+
+    kc1, kc2, kc3, kc4 = st.columns(4)
+    with kc1.container(border=True):
+        st.metric("Usuarios con créditos hoy", f"{kpis_cred['usuarios_con_saldo']:,}", f"{kpis_cred['total_saldo']:,} créditos totales")
+    with kc2.container(border=True):
+        st.metric("Usuarios que usaron créditos", f"{kpis_cred['usuarios_que_usaron']:,}")
+    with kc3.container(border=True):
+        st.metric("Créditos consumidos (válidos)", f"{kpis_cred['total_creditos_usados']:,}", f"{kpis_cred['total_operaciones']:,} operaciones")
+    with kc4.container(border=True):
+        st.metric("Función más pedida", kpis_cred["funcion_mas_pedida"], f"{kpis_cred['usos_mas_pedida']:,} usos")
+
+    gc1, gc2 = st.columns(2)
+    with gc1.container(border=True):
+        if df_uso_cred_t5.empty:
+            st.markdown("**Consumo de Créditos por Funcionalidad**")
+            st.info("No se registran consumos de créditos para el filtro actual.")
+        else:
+            st.plotly_chart(grafico_uso_creditos(df_uso_cred_t5), width="stretch", key="chart_t5_uso_creditos")
+
+    with gc2.container(border=True):
+        if df_uso_cred_t5.empty:
+            st.markdown("**Funciones Más Pedidas (por cantidad de usos)**")
+            st.info("Sin operaciones registradas para el filtro actual.")
+        else:
+            st.plotly_chart(
+                grafico_barras_horizontales(
+                    df_uso_cred_t5.sort_values("operaciones", ascending=False),
+                    "concepto",
+                    "operaciones",
+                    "Funciones Más Pedidas (por cantidad de usos)",
+                    escala_color="Teal",
+                    etiqueta_x="Cantidad de usos (operaciones)",
+                ),
+                width="stretch",
+                key="chart_t5_funciones_mas_pedidas"
+            )
+
+    if not df_uso_cred_t5.empty:
+        with st.container(border=True):
+            st.markdown("**Detalle de Uso de Créditos por Funcionalidad**")
+            st.dataframe(
+                df_uso_cred_t5.rename(
+                    columns={
+                        "concepto": "Funcionalidad",
+                        "operaciones": "Cantidad de usos",
+                        "creditos_usados": "Créditos consumidos",
+                    }
+                ),
+                width="stretch",
+                hide_index=True,
+            )
