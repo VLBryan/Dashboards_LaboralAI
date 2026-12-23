@@ -1,4 +1,4 @@
-"""Página unificada del dashboard de Postulantes (25 visualizaciones, filtros por pestaña y Ficha Individual)."""
+"""Página unificada del dashboard de Postulantes (29 visualizaciones, filtros por pestaña y Ficha Individual)."""
 
 from __future__ import annotations
 
@@ -19,15 +19,22 @@ from src.postulantes.graficos import (
     grafico_embudo_conversion,
     grafico_evolucion_area,
     grafico_radar_individual,
+    grafico_uso_creditos,
 )
 from src.postulantes.metricas import (
     agrupar_ciclo_postulante,
     agrupar_columna_categorica,
+    agrupar_dias_actividad,
     agrupar_registros_por_mes,
     calcular_brecha_skills_mercado,
     calcular_demanda_ofertas_mensual,
     calcular_embudo_conversion,
     calcular_kpis_postulantes,
+    calcular_uso_creditos,
+    normalizar_serie_carreras,
+    profundidad_uso_herramientas,
+    promedio_herramientas_por_completitud,
+    promedio_herramientas_por_origen,
     resumen_uso_herramientas,
     volumen_interacciones_totales,
 )
@@ -155,6 +162,7 @@ if not datos_crudos or datos_crudos.get("usuarios_base") is None or datos_crudos
     st.stop()
 
 df_postulantes = preparar_postulantes(datos_crudos)
+df_postulantes["carrera"] = normalizar_serie_carreras(df_postulantes["carrera"])
 
 # ==============================================================================
 # FILTROS GLOBALES EN BARRA LATERAL
@@ -197,7 +205,7 @@ tab_resumen, tab_perfil, tab_actividad, tab_individual = st.tabs(
     [
         "1. Resumen y Conversión (6 gráficos)",
         "2. Perfil Profesional y Talent (10 gráficos)",
-        "3. Uso de Plataforma y Formación (7 gráficos)",
+        "3. Uso de Plataforma y Formación (12 gráficos)",
         "4. Ficha Individual y Registros (2 gráficos + Ficha)",
     ]
 )
@@ -560,7 +568,7 @@ with tab_perfil:
             )
 
 # ------------------------------------------------------------------------------
-# PESTAÑA 3: USO DE PLATAFORMA Y FORMACIÓN (7 GRÁFICOS + DESAFÍO 1)
+# PESTAÑA 3: USO DE PLATAFORMA Y FORMACIÓN (12 GRÁFICOS + DESAFÍO 1)
 # ------------------------------------------------------------------------------
 with tab_actividad:
     with st.container(border=True):
@@ -694,6 +702,72 @@ with tab_actividad:
             width="stretch",
         )
 
+    df_uso_cred = calcular_uso_creditos(datos_crudos, df_t3, top_n=10)
+    with st.container(border=True):
+        if df_uso_cred.empty:
+            st.markdown("**Consumo de Créditos por Funcionalidad de Plataforma**")
+            st.info("No se registran consumos de créditos para los postulantes en el filtro actual.")
+        else:
+            st.plotly_chart(grafico_uso_creditos(df_uso_cred), width="stretch")
+
+    st.markdown('<div class="seccion-banner">Profundidad y Segmentación de Uso</div>', unsafe_allow_html=True)
+
+    with st.container(border=True):
+        st.plotly_chart(
+            grafico_barras_verticales(
+                profundidad_uso_herramientas(df_t3),
+                "rango_herramientas",
+                "Profundidad de Uso (Herramientas Distintas por Usuario)",
+                color_unico="#0F4C81",
+            ),
+            width="stretch",
+        )
+
+    g3_7, g3_8 = st.columns(2)
+    with g3_7.container(border=True):
+        st.plotly_chart(
+            grafico_barras_horizontales(
+                promedio_herramientas_por_origen(df_t3),
+                "tipo_postulante",
+                "promedio_herramientas",
+                "Promedio de Herramientas Usadas por Origen",
+                escala_color="Teal",
+                etiqueta_x="Herramientas promedio por usuario",
+            ),
+            width="stretch",
+        )
+    with g3_8.container(border=True):
+        st.plotly_chart(
+            grafico_barras_horizontales(
+                promedio_herramientas_por_completitud(df_t3),
+                "tramo_perfil",
+                "promedio_herramientas",
+                "Promedio de Herramientas según Completitud del Perfil",
+                escala_color="Blues",
+                etiqueta_x="Herramientas promedio por usuario",
+            ),
+            width="stretch",
+        )
+
+    usuarios_mas_7d = int((df_t3["dias_distintos_actividad"] > 7).sum())
+    pct_mas_7d = round((usuarios_mas_7d / len(df_t3)) * 100, 1) if len(df_t3) > 0 else 0.0
+
+    with st.container(border=True):
+        st.metric(
+            "Usuarios con más de 7 días de uso (días distintos)",
+            f"{usuarios_mas_7d:,}",
+            f"{pct_mas_7d}% del grupo filtrado",
+        )
+        st.plotly_chart(
+            grafico_barras_verticales(
+                agrupar_dias_actividad(df_t3),
+                "rango_dias",
+                "Distribución de Usuarios según Días Distintos de Uso",
+                color_unico="#00897B",
+            ),
+            width="stretch",
+        )
+
     st.markdown(
         '<div class="seccion-banner">Desafío 1: Demanda del Mercado vs. Prioridad de Cursos y Habilidades</div>',
         unsafe_allow_html=True,
@@ -784,11 +858,11 @@ with tab_individual:
                 unsafe_allow_html=True,
             )
             info3.markdown(
-                f'<div class="ficha-dato-lbl">Registro</div><div class="ficha-dato-val">{fila.get("fecha_registro_str", "Sin fecha")}</div>',
+                f'<div class="ficha-dato-lbl">Fecha registro</div><div class="ficha-dato-val">{fila.get("fecha_registro_str", "Sin fecha")}</div>',
                 unsafe_allow_html=True,
             )
             info4.markdown(
-                f'<div class="ficha-dato-lbl">Origen</div><div class="ficha-dato-val">{fila.get("tipo_postulante", "No especificado")}</div>',
+                f'<div class="ficha-dato-lbl">Tipo</div><div class="ficha-dato-val">{fila.get("tipo_postulante", "No especificado")}</div>',
                 unsafe_allow_html=True,
             )
             info5.markdown(
@@ -796,30 +870,26 @@ with tab_individual:
                 unsafe_allow_html=True,
             )
             info6.markdown(
-                f'<div class="ficha-dato-lbl">Etapa de Ciclo</div><div class="ficha-dato-val">{fila.get("etapa_ciclo", "Sin dato")}</div>',
+                f'<div class="ficha-dato-lbl">Etapa ciclo</div><div class="ficha-dato-val">{fila.get("etapa_ciclo", "Sin dato")}</div>',
                 unsafe_allow_html=True,
             )
 
         st.markdown('<div style="height: 8px;"></div>', unsafe_allow_html=True)
 
-        r1, r2, r3, r4, r5 = st.columns(5)
+        r1, r2, r3, r4 = st.columns(4)
         r1.markdown(
             f'<div class="tarjeta-kpi-ind"><div class="titulo">Perfil completado</div><div class="valor">{int(fila.get("pct_perfil_completado", 0))}%</div></div>',
             unsafe_allow_html=True,
         )
         r2.markdown(
-            f'<div class="tarjeta-kpi-ind"><div class="titulo">Días activos</div><div class="valor">{int(fila.get("dias_distintos_actividad", 0))} d</div></div>',
-            unsafe_allow_html=True,
-        )
-        r3.markdown(
             f'<div class="tarjeta-kpi-ind"><div class="titulo">Postulaciones</div><div class="valor">{int(fila.get("total_postulaciones", 0))}</div></div>',
             unsafe_allow_html=True,
         )
-        r4.markdown(
+        r3.markdown(
             f'<div class="tarjeta-kpi-ind"><div class="titulo">Empleabilidad</div><div class="valor">{fila.get("estado_empleabilidad", "No evaluado")}</div></div>',
             unsafe_allow_html=True,
         )
-        r5.markdown(
+        r4.markdown(
             f'<div class="tarjeta-kpi-ind"><div class="titulo">Créditos disponibles</div><div class="valor">{int(fila.get("creditos_disponibles", 0))}</div></div>',
             unsafe_allow_html=True,
         )
@@ -842,30 +912,24 @@ with tab_individual:
         with gi_2.container(border=True):
             st.plotly_chart(grafico_actividad_individual(fila), width="stretch")
 
-        st.markdown(
-            f'<div class="seccion-banner">Base de Datos de Postulantes Filtrados ({len(df_t4):,} registros)</div>',
-            unsafe_allow_html=True,
-        )
-        with st.container(border=True):
-            columnas_vista = [
-                "nombre_completo",
-                "email",
-                "fecha_registro_str",
-                "etapa_ciclo",
-                "dias_distintos_actividad",
-                "tipo_postulante",
-                "area_profesional",
-                "carrera",
-                "ubicacion",
-                "disponibilidad",
-                "modalidad_trabajo",
-                "pct_perfil_completado",
-                "total_experiencias",
-                "total_practicas",
-                "total_skills",
-                "total_postulaciones",
-                "creditos_disponibles",
-                "es_pagador",
-            ]
-            columnas_existentes = [c for c in columnas_vista if c in df_t4.columns]
-            st.dataframe(df_t4[columnas_existentes], width="stretch", hide_index=True)
+        st.markdown(f"### Listado General Filtrado ({len(df_t4):,} registros)")
+        columnas_vista = [
+            "nombre_completo",
+            "email",
+            "fecha_registro_str",
+            "tipo_postulante",
+            "area_profesional",
+            "carrera",
+            "ubicacion",
+            "disponibilidad",
+            "modalidad_trabajo",
+            "pct_perfil_completado",
+            "total_experiencias",
+            "total_practicas",
+            "total_skills",
+            "total_postulaciones",
+            "creditos_disponibles",
+            "es_pagador",
+        ]
+        columnas_existentes = [c for c in columnas_vista if c in df_t4.columns]
+        st.dataframe(df_t4[columnas_existentes], width="stretch")
